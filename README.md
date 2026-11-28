@@ -11,6 +11,7 @@ Dashboard para análise de penny stocks da B3 (ações abaixo de R$10), com dado
 - **Dados oficiais B3** via COTAHIST (download automático do arquivo diário)
 - **Enriquecimento via yfinance**: setor, variações, indicadores fundamentalistas
 - **Atualização automática** a cada 30 min durante o pregão (10h–18h20 BRT)
+- **Probabilidade de alta em 1, 3 e 6 meses** (coluna "P(alta) 3m" + painel lateral), recalculada uma vez por dia útil após o fechamento. Ver [Probabilidade de alta](#probabilidade-de-alta)
 - **Auto-update no startup** caso `stocks.json` esteja ausente
 - **Gráficos**: distribuição por setor, maiores altas/baixas, médias móveis
 
@@ -101,6 +102,9 @@ Acesse **http://localhost:3000**
 | `/api/options/:ticker` | GET | Opções CALL/PUT para uma ação específica |
 | `/api/update` | POST | Dispara atualização dos dados |
 | `/api/status` | GET | Status e metadados da última atualização |
+| `/api/prob` | GET | P(alta) em 1/3/6 meses de todas as ações (resumo) |
+| `/api/prob/:ticker` | GET | Detalhe: intervalo, faixa de preço, métricas que pesam, histórico e validação |
+| `/api/prob/update` | POST | Recalcula a probabilidade na hora (normalmente roda sozinha) |
 
 ### POST /api/update — parâmetros (body JSON)
 
@@ -116,6 +120,37 @@ Acesse **http://localhost:3000**
 3. **yfinance** — enriquece com dados fundamentalistas (P/L, P/VP, setor, variações)
 4. **Processamento** — calcula Graham Upside, vincula opções por ticker
 5. **Persistência** — salva em `public/stocks.json` e `data/cotahist.json`
+
+## Probabilidade de alta
+
+`scripts/prob_model.py` estima a chance de cada ação estar acima do preço atual
+(retorno total, com proventos) daqui a 21, 63 e 126 pregões. É voltado a médio e
+longo prazo, por isso roda **uma vez por dia útil, depois do fechamento**
+(`PROB_RUN_AT`, padrão `19:00` de Brasília). O servidor confere a cada 10 min se
+o cálculo do dia já foi feito e roda também ao iniciar, se o arquivo estiver
+desatualizado. Leva cerca de 1 minuto.
+
+- **Dados**: preços diários ajustados do Yahoo Finance (10 anos) das ações do
+  site mais uma base ampla de ações líquidas (`scripts/prob_universe.json`).
+- **Modelo**: regressão logística L2 por prazo com 12 métricas (momento, média
+  de 200 dias, IFR, volatilidade, volume, liquidez, distância da máxima, força
+  contra o IBOV, tendência do IBOV), todas as ações treinadas juntas.
+- **Validação**: walk-forward ano a ano (6 anos) com purga do horizonte,
+  calibração de Platt sobre essas previsões fora da amostra. O painel mostra
+  Brier contra a taxa-base, AUC de ordenação dentro de cada data, acerto dos
+  sinais de alta e de baixa, diagrama de confiabilidade e a tabela por ano.
+- **Leitura**: o modelo ordena as ações melhor do que prevê a direção do
+  mercado, então o painel mostra também a posição no ranking e avisa quando um
+  tipo de sinal não se confirmou no teste.
+- **Limites**: só entram ações listadas hoje (viés de sobrevivência). Não é
+  recomendação de investimento.
+
+```bash
+python scripts/prob_model.py             # baixa preços e recalcula
+python scripts/prob_model.py --offline   # usa o cache data/prob/precos.pkl
+```
+
+Saída: `data/prob/prob_latest.json`.
 
 ## Atualização Manual dos Dados
 

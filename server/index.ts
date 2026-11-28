@@ -7,6 +7,9 @@
  *   GET  /api/stocks          – Retorna public/stocks.json
  *   POST /api/update          – Dispara python3 scripts/update_stocks.py
  *   GET  /api/status          – Metadados sobre os dados (fonte, data, total)
+ *   GET  /api/prob            – P(alta) em 1/3/6 meses de todas as ações (resumo)
+ *   GET  /api/prob/:ticker    – Detalhe da probabilidade de uma ação
+ *   POST /api/prob/update     – Recalcula a probabilidade (normalmente roda sozinha após o pregão)
  *   POST /api/options/analyze – Análise IA via OpenRouter (com rate limiting + fila)
  *
  * Em produção também serve o build do React (dist/).
@@ -24,7 +27,7 @@ import { exec, spawn, ExecException } from 'child_process';
 import rateLimit from 'express-rate-limit';
 import Queue from 'bull';
 import path from 'path';
-import { readFileSync, existsSync } from 'fs';
+import { readFileSync, existsSync, statSync } from 'fs';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -578,6 +581,7 @@ app.get('/api/status', (req: Request, res: Response) => {
     fonte: data.fonte ?? null,
     totalAcoes: data.totalAcoes ?? 0,
     updateInProgress,
+    probEmAndamento: probInProgress,
   });
 });
 
@@ -841,6 +845,170 @@ app.post('/api/update', (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------------
+// Probabilidade de alta (médio e longo prazo) – scripts/prob_model.py
+// Recalculada UMA vez por dia útil, depois do fechamento do pregão
+// (PROB_RUN_AT, padrão 19:00 de Brasília). Resultado em data/prob/prob_latest.json.
+// ---------------------------------------------------------------------------
+const PROB_FILE = path.join(DATA_DIR, 'prob', 'prob_latest.json');
+const PROB_VERSION = 'v1';
+const PROB_RUN_AT = process.env.PROB_RUN_AT ?? '19:00';
+const PROB_RETRY_MS = 60 * 60_000;      // após falha, tenta de novo em 1h
+const PROB_HARD_LIMIT_MS = 30 * 60_000;
+
+let probInProgress = false;
+let probLastAttempt = 0;
+let probCache: { mtimeMs: number; data: any } | null = null;
+
+function readProb(): any | null {
+  if (!existsSync(PROB_FILE)) return null;
+  try {
+    const { mtimeMs } = statSync(PROB_FILE);
+    if (!probCache || probCache.mtimeMs !== mtimeMs) {
+      probCache = { mtimeMs, data: JSON.parse(readFileSync(PROB_FILE, 'utf-8')) };
+    }
+    return probCache.data;
+  } catch {
+    return null;
+  }
+}
+
+/** Data (AAAA-MM-DD), minutos desde 0h e dia da semana em Brasília. */
+function brt(d: Date = new Date()): { date: string; minutes: number; weekday: string } {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short',
+    }).formatToParts(d).map((p) => [p.type, p.value])
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    minutes: (Number(parts.hour) % 24) * 60 + Number(parts.minute),
+    weekday: parts.weekday,
+  };
+}
+
+const probRunMinutes = (() => {
+  const [h, m] = PROB_RUN_AT.split(':').map(Number);
+  return (Number.isFinite(h) ? h : 19) * 60 + (Number.isFinite(m) ? m : 0);
+})();
+
+/** Último horário de cálculo que já passou: dia útil às PROB_RUN_AT. */
+function lastProbSlot(now: Date = new Date()): string {
+  const b = brt(now);
+  const weekend = (w: string) => w === 'Sat' || w === 'Sun';
+  if (!weekend(b.weekday) && b.minutes >= probRunMinutes) return b.date;
+  let d = new Date(`${b.date}T12:00:00Z`);
+  for (let i = 0; i < 7; i++) {
+    d = new Date(d.getTime() - 86_400_000);
+    const w = d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+    if (!weekend(w)) return d.toISOString().slice(0, 10);
+  }
+  return b.date;
+}
+
+function probIsStale(): boolean {
+  const data = readProb();
+  if (!data?.geradoEm || data.versao !== PROB_VERSION) return true;
+  const gen = brt(new Date(data.geradoEm));
+  const slot = lastProbSlot();
+  return gen.date < slot || (gen.date === slot && gen.minutes < probRunMinutes);
+}
+
+function runProb(reason: string): Promise<boolean> {
+  if (probInProgress) return Promise.resolve(false);
+  probInProgress = true;
+  probLastAttempt = Date.now();
+  console.log(`[prob] Recalculando (${reason})...`);
+  const script = path.join(ROOT_DIR, 'scripts', 'prob_model.py');
+  return new Promise((resolve) => {
+    const proc = spawn(PYTHON, [script], { cwd: ROOT_DIR });
+    let stdout = '';
+    let stderr = '';
+    proc.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });
+    proc.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
+    const timeout = setTimeout(() => proc.kill(), PROB_HARD_LIMIT_MS);
+    proc.on('close', (code) => {
+      clearTimeout(timeout);
+      probInProgress = false;
+      const last = stdout.trim().split('\n').pop() ?? '';
+      if (code === 0) console.log('[prob] Concluído:', last);
+      else console.error('[prob] Falha:', last || stderr.slice(-800));
+      resolve(code === 0);
+    });
+  });
+}
+
+function maybeRunProb(reason: string) {
+  if (probInProgress || Date.now() - probLastAttempt < PROB_RETRY_MS) return;
+  if (probIsStale()) void runProb(reason);
+}
+
+// Confere a cada 10 min; o cálculo só acontece quando passou o horário do dia
+setInterval(() => maybeRunProb('fechamento do pregão'), 10 * 60_000);
+setTimeout(() => maybeRunProb('inicialização'), 45_000);
+
+function probMeta(data: any) {
+  return {
+    disponivel: true,
+    versao: data.versao,
+    geradoEm: data.geradoEm,
+    dataReferencia: data.dataReferencia,
+    fonte: data.fonte,
+    selic: data.selic,
+    neutro: data.neutro,
+    limite: data.limite,
+    universo: data.universo,
+    proximaAtualizacao: `dias úteis às ${PROB_RUN_AT}`,
+    emAndamento: probInProgress,
+  };
+}
+
+const probIndisponivel = () => ({
+  disponivel: false,
+  emAndamento: probInProgress,
+  motivo: probInProgress
+    ? 'Calculando as probabilidades (leva alguns minutos na primeira vez).'
+    : `Probabilidades ainda não calculadas. O cálculo roda nos dias úteis às ${PROB_RUN_AT}.`,
+});
+
+app.get('/api/prob', (_req: Request, res: Response) => {
+  const data = readProb();
+  if (!data?.disponivel) { res.json(probIndisponivel()); return; }
+  const resumo: Record<string, Record<string, number>> = {};
+  for (const [t, a] of Object.entries<any>(data.ativos ?? {})) {
+    resumo[t] = Object.fromEntries(Object.entries<any>(a.horizontes ?? {}).map(([k, h]) => [k, h.p]));
+  }
+  const horizontes = Object.fromEntries(Object.entries<any>(data.horizontes ?? {}).map(([k, h]) => [k, {
+    rotulo: h.rotulo,
+    pregoes: h.pregoes,
+    nivelConfiavel: h.validacao?.nivelConfiavel ?? false,
+    rankingConfiavel: h.validacao?.rankingConfiavel ?? false,
+  }]));
+  res.json({ ...probMeta(data), horizontes, resumo });
+});
+
+app.get('/api/prob/:ticker', (req: Request, res: Response) => {
+  const ticker = req.params.ticker.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const data = readProb();
+  if (!data?.disponivel) { res.json(probIndisponivel()); return; }
+  const ativo = data.ativos?.[ticker] ?? null;
+  res.json({
+    ...probMeta(data),
+    ticker,
+    historicoDatas: data.historicoDatas,
+    horizontes: data.horizontes,
+    ativo,
+    motivo: ativo ? undefined : (data.semModelo?.[ticker] ?? 'Ação fora da lista calculada. Ela entra no próximo cálculo diário se estiver no site.'),
+  });
+});
+
+app.post('/api/prob/update', (_req: Request, res: Response) => {
+  if (probInProgress) { res.status(409).json({ error: 'Cálculo já em andamento.' }); return; }
+  void runProb('manual');
+  res.json({ success: true, mensagem: 'Cálculo iniciado. Leva de 1 a 3 minutos.' });
+});
+
+// ---------------------------------------------------------------------------
 // Serve o build do React em produção
 // ---------------------------------------------------------------------------
 if (existsSync(DIST_DIR)) {
@@ -885,6 +1053,7 @@ app.listen(PORT, () => {
   console.log(`   GET  http://localhost:${PORT}/api/status`);
   console.log(`   POST http://localhost:${PORT}/api/options/analyze (com rate limiting + fila)`);
   console.log(`   Auto-update: a cada 30 min (horário de pregão)`);
+  console.log(`   Probabilidade de alta: dias úteis às ${PROB_RUN_AT} (Brasília)`);
   console.log(`   IA: OpenRouter (${AI_MODEL_ENV ?? 'modelos gratuitos detectados automaticamente'})\n`);
 
   // Se não há dados (ex: reinício do servidor no Render), dispara update automático

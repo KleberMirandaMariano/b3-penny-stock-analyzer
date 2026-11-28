@@ -35,6 +35,8 @@ export interface StockData {
   volume: number | null;
   ultimaAtualizacao: string;
   opcoes?: OptionData[];
+  // Probabilidade de alta em 3 meses (prob_model.py, calculada após o pregão)
+  pAlta3m?: number | null;
 }
 
 export function parseCurrency(val: string): number {

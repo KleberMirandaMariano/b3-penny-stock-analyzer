@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getStocks, getOptions, getOptionsLive, getOptionsQuant, analyzeOption, triggerUpdate, getUpdateStatus, getMe, type StocksResponse, type LiveOptionData, type ChainRow, type AnalyzeResult, type OptionsQuant, type QuantSerie } from './services/stockService';
 import { AiAnalysisCard } from './components/AiAnalysisCard';
 import { FafDashboardCard } from './components/FafDashboardCard';
+import { ProbabilityPanel, ProbCell } from './components/ProbabilityPanel';
+import { getProbResumo, type ProbResumo } from './services/probService';
 import { GuideTip, RegimeGuide, VolGuide, MonteCarloGuide, FaixaGuide, MatrizGuide, ColVIGuide, ColDeltaGuide, ColJustoGuide, ColEdgeGuide, ColPExercGuide, type GuideCtx, type ColCtx } from './components/QuantGuides';
 import { cn, type StockData, type OptionData } from './utils';
 import { calcIV, calcGreeks, bsPrice, normCDF } from './blackScholes';
@@ -65,6 +67,8 @@ export default function App() {
   const [optionsCache, setOptionsCache] = useState<Record<string, OptionData[]>>({});
   const [loadingOptions, setLoadingOptions] = useState<string | null>(null);
   const [showStocksList, setShowStocksList] = useState(false);
+  const [probResumo, setProbResumo] = useState<ProbResumo | null>(null);
+  const [probTicker, setProbTicker] = useState<string | null>(null);
 
   const toggleExpand = async (ticker: string) => {
     const isExpanded = expandedTickers.has(ticker);
@@ -121,6 +125,21 @@ export default function App() {
 
   useEffect(() => { loadData(); }, []);
 
+  // ---- probabilidade de alta (calculada uma vez por dia, após o pregão) -----
+  useEffect(() => {
+    let vivo = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const carregar = async () => {
+      const r = await getProbResumo();
+      if (!vivo) return;
+      setProbResumo(r);
+      // Enquanto o cálculo roda, confere de novo a cada 30 s
+      if (r.emAndamento) timer = setTimeout(carregar, 30_000);
+    };
+    carregar();
+    return () => { vivo = false; if (timer) clearTimeout(timer); };
+  }, []);
+
   // ---- atualização via API -------------------------------------------------
   const handleRefresh = async () => {
     if (refreshing) return;
@@ -162,7 +181,11 @@ export default function App() {
     }
   };
 
-  const allStocks = response?.stocks ?? [];
+  const rawStocks = response?.stocks ?? [];
+  const allStocks = useMemo(
+    () => rawStocks.map((s) => ({ ...s, pAlta3m: probResumo?.resumo?.[s.ticker]?.['3m'] ?? null })),
+    [rawStocks, probResumo]
+  );
   const isLive = response?.isLive ?? false;
   const fonte = response?.fonte ?? '';
   const lastUpdate = response?.lastUpdate ?? allStocks[0]?.ultimaAtualizacao ?? '';
@@ -409,6 +432,7 @@ export default function App() {
               loadingOptions={loadingOptions}
               onSort={handleSort}
               onRowClick={(ticker) => { setSelectedTicker(ticker); toggleExpand(ticker); }}
+              onOpenProb={setProbTicker}
             />
           </div>
         ) : (
@@ -495,6 +519,7 @@ export default function App() {
                   <TableHead label="Ticker" sortKey="ticker" onSort={handleSort} />
                   <TableHead label="Empresa" sortKey="empresa" onSort={handleSort} />
                   <TableHead label="Preço" sortKey="preco" onSort={handleSort} />
+                  <TableHead label="P(alta) 3m" sortKey="pAlta3m" onSort={handleSort} />
                   <TableHead label="Setor" sortKey="setor" onSort={handleSort} />
                   <TableHead label="Var. Dia" sortKey="varDia" onSort={handleSort} />
                   <TableHead label="Var. Semana" sortKey="varSemana" onSort={handleSort} />
@@ -535,6 +560,9 @@ export default function App() {
                         </td>
                         <td className="px-6 py-4 text-sm text-[#141414]/70 truncate max-w-[200px]">{stock.empresa}</td>
                         <td className="px-6 py-4 font-mono text-sm">R$ {stock.preco.toFixed(2)}</td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <ProbCell p={stock.pAlta3m} onOpen={() => setProbTicker(stock.ticker)} />
+                        </td>
                         <td className="px-6 py-4 text-xs uppercase tracking-wider text-[#141414]/50">{stock.setor}</td>
                         <td className={cn("px-6 py-4 font-mono text-sm", varClass(stock.varDia))}>
                           {fmtPct(stock.varDia)}
@@ -573,6 +601,17 @@ export default function App() {
         </div>
           </>
         )}
+
+        {/* Probabilidade de alta (painel lateral) */}
+        <AnimatePresence>
+          {probTicker && (
+            <ProbabilityPanel
+              ticker={probTicker}
+              empresa={allStocks.find((s) => s.ticker === probTicker)?.empresa}
+              onClose={() => setProbTicker(null)}
+            />
+          )}
+        </AnimatePresence>
 
                 {/* Footer */}
         <footer className="pt-8 pb-12 text-center space-y-2">
@@ -613,6 +652,7 @@ function StocksTable({
   loadingOptions,
   onSort,
   onRowClick,
+  onOpenProb,
 }: {
   stocks: StockData[];
   selectedTicker: string | null;
@@ -621,6 +661,7 @@ function StocksTable({
   loadingOptions: string | null;
   onSort: (key: keyof StockData) => void;
   onRowClick: (ticker: string) => void;
+  onOpenProb: (ticker: string) => void;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -630,6 +671,7 @@ function StocksTable({
             <TableHead label="Ticker" sortKey="ticker" onSort={onSort} />
             <TableHead label="Empresa" sortKey="empresa" onSort={onSort} />
             <TableHead label="Preço" sortKey="preco" onSort={onSort} />
+            <TableHead label="P(alta) 3m" sortKey="pAlta3m" onSort={onSort} />
             <TableHead label="Setor" sortKey="setor" onSort={onSort} />
             <TableHead label="Var. Dia" sortKey="varDia" onSort={onSort} />
             <TableHead label="Var. Semana" sortKey="varSemana" onSort={onSort} />
@@ -664,6 +706,9 @@ function StocksTable({
                   </td>
                   <td className="px-6 py-4 text-sm text-[#141414]/70 truncate max-w-[200px]">{stock.empresa}</td>
                   <td className="px-6 py-4 font-mono text-sm">R$ {stock.preco.toFixed(2)}</td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <ProbCell p={stock.pAlta3m} onOpen={() => onOpenProb(stock.ticker)} />
+                  </td>
                   <td className="px-6 py-4 text-xs uppercase tracking-wider text-[#141414]/50">{stock.setor}</td>
                   <td className={cn("px-6 py-4 font-mono text-sm", varClass(stock.varDia))}>
                     {fmtPct(stock.varDia)}
