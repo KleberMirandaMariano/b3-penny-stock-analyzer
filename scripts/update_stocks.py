@@ -47,6 +47,8 @@ DATA_DIR       = ROOT_DIR / "data"
 PUBLIC_DIR     = ROOT_DIR / "public"
 R_SCRIPT       = SCRIPTS_DIR / "fetch_b3_data.R"
 COTAHIST_JSON  = DATA_DIR / "cotahist.json"
+LIQ_JSON       = DATA_DIR / "opcoes_liquidez.json"  # negócios das opções nos últimos pregões
+LIQ_JANELA     = 5                                  # pregões na média de liquidez
 BASE_TICKERS   = SCRIPTS_DIR / "base_tickers.json"
 OUTPUT_JSON    = PUBLIC_DIR / "stocks.json"
 
@@ -120,13 +122,17 @@ def _parse_cotahist_line(line: str) -> dict | None:
     preult = int(line[108:121]) / 100.0
     preofc = int(line[121:134]) / 100.0  # melhor oferta de compra (bid)
     preofv = int(line[134:147]) / 100.0  # melhor oferta de venda (ask)
-    volume = int(line[170:188]) / 100.0
+    totneg = int(line[147:152] or 0)     # número de negócios no pregão
+    quatot = int(line[152:170] or 0)     # quantidade de títulos negociados
+    volume = int(line[170:188]) / 100.0  # volume financeiro (R$)
 
     rec = {
         "codneg": codneg,
         "tpmerc": tpmerc,
         "preult": preult,
         "volume": volume,
+        "negocios": totneg,
+        "quantidade": quatot,
     }
 
     if tpmerc in ("070", "080"):
@@ -145,6 +151,25 @@ def _parse_cotahist_line(line: str) -> dict | None:
     return rec
 
 
+def _download_cotahist_date(d: datetime) -> str | None:
+    """Conteúdo do COTAHIST diário de uma data, ou None se não publicado."""
+    url = f"https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_D{d.strftime('%d%m%Y')}.ZIP"
+    try:
+        log.info("Tentando baixar COTAHIST: %s", url)
+        resp = requests.get(url, timeout=30)
+        if resp.status_code == 200 and len(resp.content) > 500:
+            with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+                names = zf.namelist()
+                if not names:
+                    return None
+                content = zf.read(names[0]).decode("latin-1")
+                log.info("COTAHIST baixado: %s (%d bytes)", d.strftime("%Y-%m-%d"), len(content))
+                return content
+    except Exception as exc:
+        log.debug("Falha ao baixar %s: %s", url, exc)
+    return None
+
+
 def _download_cotahist_daily(target_date: datetime | None = None) -> str | None:
     """
     Baixa o arquivo COTAHIST diário da B3.
@@ -153,33 +178,82 @@ def _download_cotahist_daily(target_date: datetime | None = None) -> str | None:
     if target_date is None:
         target_date = datetime.now()
 
-    urls_tried = []
     for delta in range(6):
         d = target_date - timedelta(days=delta)
-        # Pula fins de semana
+        if d.weekday() >= 5:  # pula fins de semana
+            continue
+        content = _download_cotahist_date(d)
+        if content:
+            return content
+
+    log.warning("Não foi possível baixar COTAHIST de nenhuma data recente.")
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Liquidez das opções: negócios e volume nos últimos LIQ_JANELA pregões
+# ---------------------------------------------------------------------------
+
+def _negocios_opcoes(raw: str) -> dict[str, list[float]]:
+    """{ticker da opção: [negócios, volume R$]} de um arquivo COTAHIST."""
+    out: dict[str, list[float]] = {}
+    for line in raw.splitlines():
+        if len(line) < 245 or line[0:2] != "01" or line[24:27] not in ("070", "080"):
+            continue
+        out[line[12:24].strip()] = [int(line[147:152] or 0), round(int(line[170:188]) / 100.0, 2)]
+    return out
+
+
+def atualizar_liquidez(data_ref: str, raw_atual: str) -> dict[str, dict]:
+    """
+    Guarda os negócios de cada opção por pregão em data/opcoes_liquidez.json e
+    devolve, por opção, o total da janela. Na primeira execução baixa os
+    pregões anteriores que faltam (um arquivo diário de ~1,5 MB por dia).
+    """
+    store: dict = {}
+    try:
+        store = json.loads(LIQ_JSON.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    datas: dict[str, dict] = store.get("datas", {})
+    datas[data_ref] = _negocios_opcoes(raw_atual)
+
+    # Completa a janela com os pregões anteriores (feriados simplesmente não existem)
+    d = datetime.strptime(data_ref, "%Y-%m-%d")
+    tentativas = 0
+    while len([k for k in datas if k <= data_ref]) < LIQ_JANELA and tentativas < LIQ_JANELA * 2:
+        d -= timedelta(days=1)
         if d.weekday() >= 5:
             continue
+        tentativas += 1
+        chave = d.strftime("%Y-%m-%d")
+        if chave in datas:
+            continue
+        raw = _download_cotahist_date(d)
+        if raw:
+            datas[chave] = _negocios_opcoes(raw)
 
-        date_str = d.strftime("%d%m%Y")
-        url = f"https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_D{date_str}.ZIP"
-        urls_tried.append(url)
+    janela = sorted(k for k in datas if k <= data_ref)[-LIQ_JANELA:]
+    datas = {k: datas[k] for k in janela}
+    try:
+        LIQ_JSON.parent.mkdir(parents=True, exist_ok=True)
+        tmp = LIQ_JSON.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"janela": janela, "datas": datas}, separators=(",", ":")), encoding="utf-8")
+        tmp.replace(LIQ_JSON)
+    except Exception as exc:
+        log.warning("Erro ao salvar histórico de liquidez: %s", exc)
 
-        try:
-            log.info("Tentando baixar COTAHIST: %s", url)
-            resp = requests.get(url, timeout=30)
-            if resp.status_code == 200 and len(resp.content) > 500:
-                with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
-                    names = zf.namelist()
-                    if not names:
-                        continue
-                    content = zf.read(names[0]).decode("latin-1")
-                    log.info("COTAHIST baixado: %s (%d bytes)", d.strftime("%Y-%m-%d"), len(content))
-                    return content
-        except Exception as exc:
-            log.debug("Falha ao baixar %s: %s", url, exc)
-
-    log.warning("Não foi possível baixar COTAHIST de nenhuma data recente. URLs tentadas: %s", urls_tried)
-    return None
+    agg: dict[str, dict] = {}
+    for k in janela:
+        for tk, (neg, vol) in datas[k].items():
+            a = agg.setdefault(tk, {"negocios5d": 0, "volume5d": 0.0, "diasComNegocio": 0})
+            a["negocios5d"] += neg
+            a["volume5d"] = round(a["volume5d"] + vol, 2)
+            a["diasComNegocio"] += 1 if neg > 0 else 0
+    for a in agg.values():
+        a["diasJanela"] = len(janela)
+    log.info("Liquidez das opções: janela de %d pregões (%s a %s)", len(janela), janela[0], janela[-1])
+    return agg
 
 
 def fetch_cotahist_python(max_preco: float = 15.0) -> dict | None:
@@ -230,6 +304,8 @@ def fetch_cotahist_python(max_preco: float = 15.0) -> dict | None:
                 "vencimento": rec["datven"],
                 "bid": rec["bid"],
                 "ask": rec["ask"],
+                "negocios": rec["negocios"],
+                "volumeFin": round(rec["volume"], 2),
             })
 
     if not acoes:
@@ -256,6 +332,15 @@ def fetch_cotahist_python(max_preco: float = 15.0) -> dict | None:
 
     if not data_ref:
         data_ref = datetime.now().strftime("%Y-%m-%d")
+
+    # Liquidez em vários pregões (um dia isolado engana)
+    try:
+        liq = atualizar_liquidez(data_ref, raw)
+        vazio = {"negocios5d": 0, "volume5d": 0.0, "diasComNegocio": 0, "diasJanela": None}
+        for o in opcoes_filtradas:
+            o.update(liq.get(o["ticker"], vazio))
+    except Exception as exc:
+        log.warning("Liquidez das opções indisponível: %s", exc)
 
     result = {
         "atualizadoEm": datetime.now().strftime("%d/%m/%Y %H:%M"),
@@ -649,6 +734,12 @@ def enrich_with_options(stocks: list[dict], cotahist: dict | None) -> list[dict]
             "bid": _safe_round(o.get("bid")),
             "ask": _safe_round(o.get("ask")),
             "vencimento": venc,
+            "negocios": o.get("negocios"),
+            "volumeFin": o.get("volumeFin"),
+            "negocios5d": o.get("negocios5d"),
+            "volume5d": o.get("volume5d"),
+            "diasComNegocio": o.get("diasComNegocio"),
+            "diasJanela": o.get("diasJanela"),
         })
 
     # Para cada ação, seleciona opções dos próximos 8 vencimentos por tipo (CALL e PUT separados)
@@ -747,9 +838,11 @@ def main():
             pass
         # Cache antigo (sem bid/ask) ou ausente: baixa o COTAHIST de novo
         opcoes_cache = (cotahist or {}).get("opcoes")
-        cache_sem_ofertas = isinstance(opcoes_cache, list) and opcoes_cache and "bid" not in opcoes_cache[0]
+        cache_sem_ofertas = isinstance(opcoes_cache, list) and opcoes_cache and (
+            "bid" not in opcoes_cache[0] or "negocios5d" not in opcoes_cache[0]
+        )
         if not cotahist or cache_sem_ofertas:
-            log.info("Cache COTAHIST ausente ou sem bid/ask — baixando novamente...")
+            log.info("Cache COTAHIST ausente ou sem bid/ask/liquidez — baixando novamente...")
             cotahist = run_r_script() or fetch_cotahist_python(max_preco=args.max_preco + 5) or cotahist
     else:
         cotahist = run_r_script()

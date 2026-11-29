@@ -19,6 +19,7 @@
 |---|---|
 | `OPENROUTER_API_KEY` | chave da OpenRouter (análise IA) |
 | `OPENROUTER_MODEL` | opcional: modelo fixo, tentado primeiro |
+| `PROB_RUN_AT` | opcional: horário (Brasília) do cálculo diário da probabilidade de alta, padrão `19:00` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth client do Google Cloud Console |
 | `AUTH_SECRET` | texto aleatório para assinar o cookie de login |
 | `AUTH_WHITELIST` | e-mails autorizados, separados por vírgula |
