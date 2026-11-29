@@ -148,6 +148,11 @@ interface ChainRow {
   bsTeorico: number | null; // preço justo Black-Scholes
   pExercicio: number | null;// probabilidade de exercício (fração, ex.: 0.435)
   focus?: boolean;          // opção selecionada pelo usuário
+  // Liquidez (COTAHIST, média dos últimos pregões)
+  liquidez?: string | null;   // Alta | Média | Baixa | Sem negócios
+  negociosDia?: number | null;
+  volumeDia?: number | null;  // R$ por pregão
+  spread?: number | null;     // (ask − bid) / ponto médio, fração
 }
 
 interface AnalyzePayload {
@@ -267,9 +272,10 @@ async function analisarOpcao(payload: AnalyzePayload): Promise<{ analise: string
 
   const chainTable = [
     'CADEIA (mesmo tipo e vencimento; ★ = opção em foco):',
-    'Opção | Strike | Último | Ask | BS Teórico | P(Exercício)',
+    'Opção | Strike | Último | Ask | BS Teórico | P(Exercício) | Liquidez | Negócios/pregão | Volume/pregão | Spread no fechamento',
     ...chain.map((r) =>
-      `${r.ticker}${r.focus ? ' ★' : ''} | ${fmt(r.strike)} | ${fmt(r.ultimo)} | ${fmt(r.ask)} | ${fmt(r.bsTeorico)} | ${pct(r.pExercicio)}`
+      `${r.ticker}${r.focus ? ' ★' : ''} | ${fmt(r.strike)} | ${fmt(r.ultimo)} | ${fmt(r.ask)} | ${fmt(r.bsTeorico)} | ${pct(r.pExercicio)}` +
+      ` | ${r.liquidez ?? '—'} | ${r.negociosDia ?? '—'} | ${r.volumeDia != null ? `R$ ${Math.round(r.volumeDia).toLocaleString('pt-BR')}` : '—'} | ${pct(r.spread)}`
     ),
   ].join('\n');
 
@@ -331,6 +337,7 @@ Regras:
 - "VENDER" = lançar/vender a opção; "COMPRAR" = comprar a opção; "EVITAR" = não operar; "AGUARDAR" = esperar um gatilho.
 - Não invente números de mercado, posição do operador ou histórico de trades. Use apenas os dados fornecidos.
 - Sem Ask/Bid ou com volume baixo, trate liquidez como risco explícito.
+- Use a coluna Liquidez da cadeia: não indique como melhorStrike uma série "Baixa" ou "Sem negócios" se houver alternativa "Alta" ou "Média" comparável; spread acima de 15% numa série de liquidez Baixa é custo relevante e deve aparecer em "contra" (em séries Alta/Média o spread do fechamento costuma refletir só o livro esvaziado após o leilão).
 - Eventos macro (ex.: COPOM) só com data se você tiver certeza; senão escreva "(verificar data)".
 ${temBayesReal ? '- Há histórico real da estratégia (bloco BAYESIAN): considere-o e lembre que win rate alto não garante expectância positiva.' : ''}
 - Português do Brasil, linguagem direta.

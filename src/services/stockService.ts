@@ -115,6 +115,12 @@ export async function getOptions(ticker: string): Promise<OptionData[]> {
       bid: o.bid ?? null,
       ask: o.ask ?? null,
       vencimento: o.vencimento ?? '',
+      negocios: o.negocios ?? null,
+      volumeFin: o.volumeFin ?? null,
+      negocios5d: o.negocios5d ?? null,
+      volume5d: o.volume5d ?? null,
+      diasComNegocio: o.diasComNegocio ?? null,
+      diasJanela: o.diasJanela ?? null,
     }));
   } catch {
     return [];
@@ -232,6 +238,11 @@ export interface ChainRow {
   bsTeorico: number | null;
   pExercicio: number | null;
   focus?: boolean;
+  // Liquidez (COTAHIST, média dos últimos pregões)
+  liquidez?: string | null;
+  negociosDia?: number | null;
+  volumeDia?: number | null;
+  spread?: number | null;
 }
 
 export interface AnaliseEstruturada {

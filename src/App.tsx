@@ -4,6 +4,7 @@ import { AiAnalysisCard } from './components/AiAnalysisCard';
 import { FafDashboardCard } from './components/FafDashboardCard';
 import { ProbabilityPanel, ProbCell } from './components/ProbabilityPanel';
 import { getProbResumo, type ProbResumo } from './services/probService';
+import { liquidezSerie, liquidezAtivo, brlCompacto, NIVEL_LABEL, LIQ, type LiquidezSerie, type LiquidezAtivo, type NivelLiquidez } from './liquidez';
 import { GuideTip, RegimeGuide, VolGuide, MonteCarloGuide, FaixaGuide, MatrizGuide, ColVIGuide, ColDeltaGuide, ColJustoGuide, ColEdgeGuide, ColPExercGuide, type GuideCtx, type ColCtx } from './components/QuantGuides';
 import { cn, type StockData, type OptionData } from './utils';
 import { calcIV, calcGreeks, bsPrice, normCDF } from './blackScholes';
@@ -27,6 +28,8 @@ import {
   Target,
   Percent,
   SlidersHorizontal,
+  Droplets,
+  Filter,
 } from 'lucide-react';
 import {
   BarChart,
@@ -822,13 +825,17 @@ function OptionDetailModal({
   opt,
   stockPrice,
   stockTicker,
+  serieChain,
   onClose,
 }: {
   opt: OptionData;
   stockPrice: number;
   stockTicker: string;
+  /** Séries do mesmo tipo e vencimento (COTAHIST), para liquidez e para a análise IA */
+  serieChain?: OptionData[];
   onClose: () => void;
 }) {
+  const liq = liquidezSerie(opt);
   const status = getMoneyness(opt.strike, stockPrice, opt.tipo);
   const daysToExpiry = opt.vencimento
     ? Math.max(0, Math.ceil((new Date(opt.vencimento + 'T12:00:00Z').getTime() - Date.now()) / 86400000))
@@ -930,10 +937,20 @@ function OptionDetailModal({
   // Monta a cadeia (todos os strikes) com BS teórico e P(exercício) calculados aqui.
   // Usa os dados ao vivo quando há cadeia; caso contrário, cai para a opção única.
   const buildAnalysisChain = (): ChainRow[] => {
+    const cotahistChain = (serieChain ?? []).map((o) => ({
+      ticker: o.ticker, tipo: o.tipo, strike: o.strike, preco: o.preco, bid: o.bid ?? null, ask: o.ask ?? null,
+      volume: null, openInterest: null, impliedVolatility: null, vencimento: o.vencimento,
+    }));
     const fonte = liveChain.length > 0
       ? liveChain
-      : [{ ticker: opt.ticker, tipo: opt.tipo, strike: opt.strike, preco: opt.preco, bid: liveData?.bid ?? null, ask: liveData?.ask ?? null, volume: liveData?.volume ?? null, openInterest: liveData?.openInterest ?? null, impliedVolatility: ivYf, vencimento: opt.vencimento }];
+      : cotahistChain.length > 0
+        ? cotahistChain
+        : [{ ticker: opt.ticker, tipo: opt.tipo, strike: opt.strike, preco: opt.preco, bid: liveData?.bid ?? opt.bid ?? null, ask: liveData?.ask ?? opt.ask ?? null, volume: liveData?.volume ?? null, openInterest: liveData?.openInterest ?? null, impliedVolatility: ivYf, vencimento: opt.vencimento }];
+    // Liquidez por strike (COTAHIST), também quando a cadeia vem do yfinance
+    const liqPorStrike = new Map<string, LiquidezSerie | null>();
+    for (const o of [...(serieChain ?? []), opt]) liqPorStrike.set(o.strike?.toFixed(2) ?? '', liquidezSerie(o));
     return fonte.map((o) => {
+      const lq = liqPorStrike.get(o.strike?.toFixed(2) ?? '') ?? null;
       const K = o.strike;
       const ivRow = K != null
         ? (o.impliedVolatility ?? (o.preco != null ? calcIV(opt.tipo, stockPrice, K, T, SELIC, o.preco) : null))
@@ -952,6 +969,10 @@ function OptionDetailModal({
         bsTeorico: ivRow != null && K != null ? bsPrice(opt.tipo, stockPrice, K, T, SELIC, ivRow) : null,
         pExercicio: ivRow != null && K != null ? pExercicio(K, ivRow) : null,
         focus: o.strike === opt.strike,
+        liquidez: lq ? NIVEL_LABEL[lq.nivel] : null,
+        negociosDia: lq ? Math.round(lq.negociosDia * 10) / 10 : null,
+        volumeDia: lq ? Math.round(lq.volumeDia) : null,
+        spread: lq?.spread ?? null,
       };
     });
   };
@@ -1041,6 +1062,9 @@ function OptionDetailModal({
               </div>
             )}
           </div>
+
+          {/* Liquidez */}
+          {liq && <LiquidezDetalhe liq={liq} />}
 
           {/* Decomposição do prêmio */}
           {opt.preco != null && intrinsic !== null && timeValue !== null && (
@@ -1659,8 +1683,33 @@ function ExpandedOptionsRow({
     return opts.filter((o) => o.vencimento === selectedVenc);
   }, [opts, selectedVenc]);
 
-  const calls = filteredOpts.filter((o) => o.tipo === 'CALL');
-  const puts = filteredOpts.filter((o) => o.tipo === 'PUT');
+  // Liquidez (COTAHIST): resumo do ativo e filtro "só séries líquidas"
+  const liqAtivo = useMemo(() => liquidezAtivo(opts ?? []), [opts]);
+  const liqMap = useMemo(() => {
+    const m = new Map<string, LiquidezSerie | null>();
+    for (const o of opts ?? []) m.set(o.ticker, liquidezSerie(o));
+    return m;
+  }, [opts]);
+  const [soLiquidas, setSoLiquidas] = useState<boolean>(() => {
+    try { return localStorage.getItem('soLiquidas') === '1'; } catch { return false; }
+  });
+  const toggleSoLiquidas = () => {
+    setSoLiquidas((v) => {
+      try { localStorage.setItem('soLiquidas', v ? '0' : '1'); } catch { /* sem storage */ }
+      return !v;
+    });
+  };
+  const liquida = (o: OptionData) => {
+    const l = liqMap.get(o.ticker);
+    return !l || l.nivel === 'alta' || l.nivel === 'media';
+  };
+
+  const callsTodas = filteredOpts.filter((o) => o.tipo === 'CALL');
+  const putsTodas = filteredOpts.filter((o) => o.tipo === 'PUT');
+  const calls = soLiquidas ? callsTodas.filter(liquida) : callsTodas;
+  const puts = soLiquidas ? putsTodas.filter(liquida) : putsTodas;
+  const ocultasCall = callsTodas.length - calls.length;
+  const ocultasPut = putsTodas.length - puts.length;
 
   // Bid/Ask ao vivo (yfinance, ~15 min) para toda a cadeia do ticker
   const [liveMap, setLiveMap] = useState<Map<string, LiveOptionData>>(new Map());
@@ -1734,7 +1783,7 @@ function ExpandedOptionsRow({
 
   return (
     <tr className="bg-[#FBFBFA]">
-      <td colSpan={9} className="p-0">
+      <td colSpan={11} className="p-0">
         <div
           ref={panelRef}
           className="sticky left-0 box-border px-4 sm:px-6 py-6 sm:py-8"
@@ -1773,10 +1822,30 @@ function ExpandedOptionsRow({
               </div>
             ) : null}
 
+            {liqAtivo && <LiquidezResumo liq={liqAtivo} />}
+
             <QuantStrip quant={quant} loading={quantLoading} venc={selectedVenc} spot={currentPrice} />
 
-            {(quantLoading || quant?.disponivel) && (
-              <div className="flex justify-end">
+            {(liqAtivo || quantLoading || quant?.disponivel) && (
+              <div className="flex flex-wrap justify-end gap-2">
+                {liqAtivo && (
+                  <button
+                    type="button"
+                    onClick={toggleSoLiquidas}
+                    aria-pressed={soLiquidas}
+                    title="Esconde séries com liquidez baixa ou sem negócios nos últimos pregões"
+                    className={cn(
+                      'inline-flex items-center gap-2 min-h-[40px] px-4 rounded-full text-xs font-bold border transition-colors',
+                      soLiquidas
+                        ? 'bg-[#141414] text-white border-[#141414] hover:bg-[#141414]/85'
+                        : 'bg-white text-[#141414]/70 border-[#141414]/15 hover:bg-[#F5F5F4]'
+                    )}
+                  >
+                    <Filter className="w-3.5 h-3.5" />
+                    Só séries líquidas{soLiquidas ? ' ✓' : ''}
+                  </button>
+                )}
+                {(quantLoading || quant?.disponivel) && (
                 <button
                   type="button"
                   onClick={toggleQuant}
@@ -1791,6 +1860,7 @@ function ExpandedOptionsRow({
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   Colunas quant: {showQuant ? 'ligadas' : 'desligadas'}
                 </button>
+                )}
               </div>
             )}
 
@@ -1820,6 +1890,7 @@ function ExpandedOptionsRow({
                         <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Melhor oferta de venda (ask) no fechamento do último pregão: quanto você paga para comprar">Compra</th>
                         <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Melhor oferta de compra (bid) no fechamento do último pregão: quanto você recebe ao vender">Venda</th>
                         <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Último negócio">Último</th>
+                        <th className="px-4 py-2 font-bold text-[#141414]/40 whitespace-nowrap" title="Negócios e volume médios nos últimos pregões, e spread das ofertas no fechamento">Liquidez</th>
                         {quantOn && <QuantHeaderCells ctx={colCtx} />}
                       </tr>
                     </thead>
@@ -1846,14 +1917,18 @@ function ExpandedOptionsRow({
                             <td className="px-4 py-2 font-mono text-right text-emerald-600 font-bold whitespace-nowrap">
                               R$ {opt.preco?.toFixed(2)}
                             </td>
+                            <td className="px-4 py-2 whitespace-nowrap"><LiqBadge liq={liqMap.get(opt.ticker) ?? null} /></td>
                             {quantOn && <QuantCells q={quantFor(opt)} loading={quantLoading} />}
                           </tr>
                         );
                       })}
+                      {calls.length > 0 && ocultasCall > 0 && (
+                        <tr><td colSpan={quantOn ? 12 : 7} className="px-4 py-2 text-center text-[10px] text-[#141414]/40">{ocultasCall} série{ocultasCall > 1 ? 's' : ''} de baixa liquidez oculta{ocultasCall > 1 ? 's' : ''}</td></tr>
+                      )}
                       {calls.length === 0 && (
                         <tr>
-                          <td colSpan={quantOn ? 11 : 6} className="px-4 py-4 text-center text-[#141414]/30">
-                            Nenhuma CALL disponível
+                          <td colSpan={quantOn ? 12 : 7} className="px-4 py-4 text-center text-[#141414]/30">
+                            {ocultasCall > 0 ? `Nenhuma CALL líquida (${ocultasCall} oculta${ocultasCall > 1 ? 's' : ''} pelo filtro)` : 'Nenhuma CALL disponível'}
                           </td>
                         </tr>
                       )}
@@ -1887,6 +1962,7 @@ function ExpandedOptionsRow({
                         <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Melhor oferta de venda (ask) no fechamento do último pregão: quanto você paga para comprar">Compra</th>
                         <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Melhor oferta de compra (bid) no fechamento do último pregão: quanto você recebe ao vender">Venda</th>
                         <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Último negócio">Último</th>
+                        <th className="px-4 py-2 font-bold text-[#141414]/40 whitespace-nowrap" title="Negócios e volume médios nos últimos pregões, e spread das ofertas no fechamento">Liquidez</th>
                         {quantOn && <QuantHeaderCells ctx={colCtx} />}
                       </tr>
                     </thead>
@@ -1909,14 +1985,18 @@ function ExpandedOptionsRow({
                             <td className="px-4 py-2 font-mono text-right text-rose-600 font-bold whitespace-nowrap">
                               R$ {opt.preco?.toFixed(2)}
                             </td>
+                            <td className="px-4 py-2 whitespace-nowrap"><LiqBadge liq={liqMap.get(opt.ticker) ?? null} /></td>
                             {quantOn && <QuantCells q={quantFor(opt)} loading={quantLoading} />}
                           </tr>
                         );
                       })}
+                      {puts.length > 0 && ocultasPut > 0 && (
+                        <tr><td colSpan={quantOn ? 12 : 7} className="px-4 py-2 text-center text-[10px] text-[#141414]/40">{ocultasPut} série{ocultasPut > 1 ? 's' : ''} de baixa liquidez oculta{ocultasPut > 1 ? 's' : ''}</td></tr>
+                      )}
                       {puts.length === 0 && (
                         <tr>
-                          <td colSpan={quantOn ? 11 : 6} className="px-4 py-4 text-center text-[#141414]/30">
-                            Nenhuma PUT disponível
+                          <td colSpan={quantOn ? 12 : 7} className="px-4 py-4 text-center text-[#141414]/30">
+                            {ocultasPut > 0 ? `Nenhuma PUT líquida (${ocultasPut} oculta${ocultasPut > 1 ? 's' : ''} pelo filtro)` : 'Nenhuma PUT disponível'}
                           </td>
                         </tr>
                       )}
@@ -1933,6 +2013,9 @@ function ExpandedOptionsRow({
               opt={selectedOption}
               stockPrice={currentPrice}
               stockTicker={ticker}
+              serieChain={(opts ?? [])
+                .filter((o) => o.tipo === selectedOption.tipo && o.vencimento === selectedOption.vencimento)
+                .sort((a, b) => (a.strike ?? 0) - (b.strike ?? 0))}
               onClose={() => setSelectedOption(null)}
             />
           )}
@@ -1940,5 +2023,115 @@ function ExpandedOptionsRow({
         </div>
       </td>
     </tr>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Liquidez das opções (COTAHIST): selo, resumo do ativo e detalhe da série
+// ---------------------------------------------------------------------------
+const LIQ_STYLE: Record<NivelLiquidez, { chip: string; dot: string }> = {
+  alta: { chip: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
+  media: { chip: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
+  baixa: { chip: 'bg-rose-50 text-rose-700 border-rose-200', dot: 'bg-rose-500' },
+  sem: { chip: 'bg-[#F5F5F4] text-[#141414]/50 border-[#141414]/10', dot: 'bg-[#141414]/30' },
+};
+
+const pctLiq = (x: number | null) => (x == null ? '—' : `${(x * 100).toFixed(x < 0.1 ? 1 : 0).replace('.', ',')}%`);
+const negTxt = (x: number) => (x >= 10 ? Math.round(x).toLocaleString('pt-BR') : x.toFixed(1).replace('.', ','));
+
+function LiqBadge({ liq }: { liq: LiquidezSerie | null }) {
+  if (!liq) return <span className="text-[#141414]/30">—</span>;
+  const st = LIQ_STYLE[liq.nivel];
+  const titulo = [
+    `${negTxt(liq.negociosDia)} negócios/pregão`,
+    `${brlCompacto(liq.volumeDia)}/pregão`,
+    `negociou em ${liq.diasComNegocio} de ${liq.diasJanela} pregões`,
+    liq.spread != null ? `spread no fechamento ${pctLiq(liq.spread)}${liq.umTick ? ' (1 centavo)' : ''}` : 'sem oferta dos dois lados no fechamento',
+  ].join(' · ');
+  return (
+    <span title={titulo} className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold', st.chip)}>
+      <span className={cn('w-1.5 h-1.5 rounded-full', st.dot)} />
+      {NIVEL_LABEL[liq.nivel]}
+    </span>
+  );
+}
+
+function LiquidezResumo({ liq }: { liq: LiquidezAtivo }) {
+  const st = LIQ_STYLE[liq.nivel];
+  const liquidas = liq.porNivel.alta + liq.porNivel.media;
+  return (
+    <div className="bg-white rounded-xl border border-[#141414]/5 px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+      <div className="flex items-center gap-2">
+        <Droplets className="w-4 h-4 text-[#141414]/40" />
+        <span className="text-[10px] uppercase font-bold tracking-widest text-[#141414]/40">Liquidez das opções</span>
+        <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-bold', st.chip)}>
+          <span className={cn('w-1.5 h-1.5 rounded-full', st.dot)} />
+          {NIVEL_LABEL[liq.nivel]}
+        </span>
+      </div>
+      <span className="text-xs text-[#141414]/70">
+        <span className="font-mono font-bold text-[#141414]">{liquidas}</span> de {liq.series} séries com liquidez alta ou média
+      </span>
+      <span className="text-xs text-[#141414]/70">
+        <span className="font-mono font-bold text-[#141414]">{brlCompacto(liq.volumeDia)}</span>/pregão
+      </span>
+      <span className="text-xs text-[#141414]/70">
+        <span className="font-mono font-bold text-[#141414]">{negTxt(liq.negociosDia)}</span> negócios/pregão
+      </span>
+      <span className="text-[10px] text-[#141414]/40 ml-auto">média de {liq.diasJanela} pregão{liq.diasJanela > 1 ? 's' : ''} · B3</span>
+    </div>
+  );
+}
+
+function LiquidezDetalhe({ liq }: { liq: LiquidezSerie }) {
+  const st = LIQ_STYLE[liq.nivel];
+  const spreadAlto = liq.spread != null && !liq.umTick && liq.spread > LIQ.spreadAlerta;
+  return (
+    <div className="bg-[#FBFBFA] rounded-xl p-4 border border-[#141414]/5 space-y-3">
+      <div className="flex items-center justify-between">
+        <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest flex items-center gap-1">
+          <Droplets className="w-3 h-3" /> Liquidez
+        </div>
+        <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold', st.chip)}>
+          <span className={cn('w-1.5 h-1.5 rounded-full', st.dot)} />
+          {NIVEL_LABEL[liq.nivel]}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="bg-white rounded-lg p-2.5 border border-[#141414]/5">
+          <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest">Negócios/pregão</div>
+          <div className="font-mono font-bold text-sm mt-0.5">{negTxt(liq.negociosDia)}</div>
+          <div className="text-[10px] text-[#141414]/40">em {liq.diasComNegocio} de {liq.diasJanela} pregões</div>
+        </div>
+        <div className="bg-white rounded-lg p-2.5 border border-[#141414]/5">
+          <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest">Volume/pregão</div>
+          <div className="font-mono font-bold text-sm mt-0.5">{brlCompacto(liq.volumeDia)}</div>
+        </div>
+        <div className="bg-white rounded-lg p-2.5 border border-[#141414]/5">
+          <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest">Spread</div>
+          <div className={cn('font-mono font-bold text-sm mt-0.5', spreadAlto && 'text-rose-600')}>
+            {pctLiq(liq.spread)}{liq.umTick ? ' · 1 centavo' : ''}
+          </div>
+          <div className="text-[10px] text-[#141414]/40">ofertas no fechamento</div>
+        </div>
+        <div className="bg-white rounded-lg p-2.5 border border-[#141414]/5">
+          <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest">Custo de ida e volta</div>
+          <div className={cn('font-mono font-bold text-sm mt-0.5', spreadAlto && 'text-rose-600')}>{pctLiq(liq.custoIdaVolta)}</div>
+          <div className="text-[10px] text-[#141414]/40">comprar e vender na hora</div>
+        </div>
+      </div>
+      {(spreadAlto || liq.nivel === 'baixa' || liq.nivel === 'sem') && (
+        <div className="flex gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+          <span>
+            {liq.nivel === 'baixa' || liq.nivel === 'sem'
+              ? 'Poucos negócios: pode ser difícil sair da posição sem aceitar um preço pior. Prefira ordens limitadas.'
+              : liq.nivel === 'alta' || liq.nivel === 'media'
+                ? `Spread largo no fechamento (${pctLiq(liq.spread)}). Em série com bastante negócio isso costuma ser o livro esvaziado após o leilão; confira as ofertas durante o pregão.`
+                : `Spread alto: só a diferença entre compra e venda custa ${pctLiq(liq.custoIdaVolta)} do prêmio. Use ordem limitada.`}
+          </span>
+        </div>
+      )}
+    </div>
   );
 }

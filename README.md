@@ -8,6 +8,7 @@ Dashboard para análise de penny stocks da B3 (ações abaixo de R$10), com dado
 - **Dados fundamentalistas**: P/L, P/VP, Dividend Yield, Upside Graham
 - **Variações**: dia, semana, 1 ano (var1a), 5 anos (var5a)
 - **Opções CALL e PUT** carregadas sob demanda ao clicar na ação
+- **Liquidez das opções** (COTAHIST, média de 5 pregões): resumo por ação, selo Alta/Média/Baixa por série com filtro "Só séries líquidas", detalhe no painel da opção (negócios, volume, spread e custo de ida e volta) e repassada à análise IA
 - **Dados oficiais B3** via COTAHIST (download automático do arquivo diário)
 - **Enriquecimento via yfinance**: setor, variações, indicadores fundamentalistas
 - **Atualização automática** a cada 30 min durante o pregão (10h–18h20 BRT)
@@ -151,6 +152,24 @@ python scripts/prob_model.py --offline   # usa o cache data/prob/precos.pkl
 ```
 
 Saída: `data/prob/prob_latest.json`.
+
+## Liquidez das opções
+
+`scripts/update_stocks.py` guarda, para cada opção, o número de negócios e o
+volume financeiro do arquivo diário da B3 e mantém os últimos 5 pregões em
+`data/opcoes_liquidez.json` (na primeira execução baixa os pregões que faltam).
+A classificação fica em `src/liquidez.ts`, com médias por pregão:
+
+| Nível | Regra |
+|-------|-------|
+| Alta | ≥ 10 negócios e ≥ R$ 20 mil, com spread ≤ 10% (ou de 1 centavo); acima de 50 negócios o spread não rebaixa |
+| Média | ≥ 2 negócios e ≥ R$ 2 mil |
+| Baixa | negociou na janela, abaixo disso |
+| Sem negócios | nenhum negócio na janela |
+
+O spread vem das ofertas no fechamento. Depois do leilão o livro costuma
+esvaziar, então ele só rebaixa séries com pouca atividade e aparece com essa
+ressalva no painel.
 
 ## Atualização Manual dos Dados
 

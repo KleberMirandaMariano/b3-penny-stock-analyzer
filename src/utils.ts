@@ -17,6 +17,13 @@ export interface OptionData {
   volume?: number | null;
   openInterest?: number | null;
   impliedVolatility?: number | null;
+  // Liquidez (COTAHIST da B3): negócios e volume em R$ no último pregão e na janela de até 5 pregões
+  negocios?: number | null;
+  volumeFin?: number | null;
+  negocios5d?: number | null;
+  volume5d?: number | null;
+  diasComNegocio?: number | null;
+  diasJanela?: number | null;
 }
 
 export interface StockData {
