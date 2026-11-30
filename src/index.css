@@ -1,7 +1,102 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Recursive:wght,CASL,MONO@400..700,0..1,0..1&display=swap');
 @import "tailwindcss";
 
+/*
+ * Tokens do Stock Radar BR. Use só estas cores.
+ * Contraste medido (WCAG 2.x) sobre superfície #FFF / fundo #EEF1F0:
+ *   tinta 15,3 / 13,4 · tinta-2 6,4 / 5,6 · alta 5,2 / 4,6 · baixa 5,9 / 5,2
+ *   modelo 6,4 / 5,6 · alerta-texto 6,2 / 5,4
+ *   Linha selecionada (modelo-claro): alta 4,7 · baixa 5,3 · tinta-2 5,7
+ * O âmbar "alerta" (#A86A12) dá só 4,4 / 3,9: fica para barras, ícones e
+ * bordas; texto em âmbar usa "alerta-texto", o mesmo tom escurecido.
+ */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-*: initial;
+  --color-white: #FFFFFF;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-fundo: #EEF1F0;
+  --color-superficie: #FFFFFF;
+  --color-tinta: #1C2633;
+  --color-tinta-2: #556070;
+  --color-linha: #D5DCDA;
+
+  --color-alta: #0E7C5A;
+  --color-alta-claro: #E2F0EA;
+  --color-baixa: #B8323A;
+  --color-baixa-claro: #F6E4E5;
+  --color-modelo: #3B4FD8;
+  --color-modelo-claro: #F0F2FD;
+  --color-alerta: #A86A12;
+  --color-alerta-texto: #8A560C;
+  --color-alerta-claro: #F6EDDD;
+
+  --font-sans: "Recursive", ui-sans-serif, system-ui, sans-serif;
+  --font-sans--font-variation-settings: "MONO" 0, "CASL" 0;
+  --font-mono: "Recursive", ui-monospace, SFMono-Regular, monospace;
+  --font-mono--font-variation-settings: "MONO" 1, "CASL" 0;
+
+  /* Escala única: 12, 14, 16, 20, 28 px. Nada abaixo de 12 px. */
+  --text-*: initial;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.75rem;
+  --text-xl--line-height: 2.125rem;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+}
+
+@layer base {
+  html {
+    background: var(--color-fundo);
+  }
+  body {
+    background: var(--color-fundo);
+    color: var(--color-tinta);
+    font-family: var(--font-sans);
+    font-variation-settings: "MONO" 0, "CASL" 0;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Recursive é uma fonte variável: os eixos não herdam pelo font-family */
+  .font-mono {
+    font-variation-settings: "MONO" 1, "CASL" 0;
+  }
+
+  /* Foco visível em tudo, na cor do modelo */
+  :focus-visible {
+    outline: 2px solid var(--color-modelo);
+    outline-offset: 2px;
+  }
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline-offset: 0;
+  }
+}
+
+/* Fora de @layer para vencer as utilities: o anel de foco aparece na hora,
+   sem herdar a transição de cor do elemento. */
+:focus-visible {
+  transition-duration: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
