@@ -6,7 +6,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Info } from 'lucide-react';
-import { cn } from '../utils';
+import { cn, fmtNum, fmtPct } from '../utils';
 
 // ---------------------------------------------------------------------------
 // Leitura atual (calculada no QuantStrip e repassada aos guias)
@@ -26,10 +26,8 @@ export interface GuideCtx {
   spotPos: number | null;        // posição do spot na faixa do MC, 0–100
 }
 
-const pct = (v: number | null | undefined, d = 0) =>
-  v == null ? '—' : `${v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })}%`;
-const num = (v: number | null | undefined, d = 2) =>
-  v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (v: number | null | undefined, d = 0) => fmtPct(v, d);
+const num = (v: number | null | undefined, d = 2) => fmtNum(v, d);
 
 // ---------------------------------------------------------------------------
 // Popover acessível: hover, foco do teclado e toque.
@@ -142,7 +140,7 @@ export function GuideTip({
           if (next && !tipRef.current?.contains(next)) setOpen(false);
         }}
         onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
-        className="inline-flex items-center gap-1 cursor-help text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+        className="inline-flex items-center gap-1 cursor-help text-left focus-visible:ring-2 focus-visible:ring-modelo rounded"
       >
         {label}
         <Info className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
@@ -156,11 +154,11 @@ export function GuideTip({
             style={{ position: 'fixed', ...pos }}
             onPointerEnter={(e) => e.pointerType === 'mouse' && cancelClose()}
             onPointerLeave={(e) => e.pointerType === 'mouse' && hideSoon()}
-            className="z-[100] overflow-y-auto bg-white border border-[#141414]/10 rounded-xl shadow-xl p-4 text-left normal-case tracking-normal font-normal"
+            className="z-[100] overflow-y-auto bg-white border border-linha rounded-md shadow-xl p-4 text-left normal-case tracking-normal font-normal"
           >
-            <p className="text-sm font-bold text-[#141414] mb-2">{title}</p>
-            <div className="space-y-3 text-xs text-[#3f3f3f] leading-relaxed">{children}</div>
-            <p className="mt-3 pt-2 border-t border-[#141414]/5 text-[10px] text-[#5c5c5c]">
+            <p className="text-sm font-bold text-tinta mb-2">{title}</p>
+            <div className="space-y-3 text-xs text-tinta leading-relaxed">{children}</div>
+            <p className="mt-3 pt-2 border-t border-linha text-xs text-tinta-2">
               Guia de leitura educativo, não é recomendação de investimento.
             </p>
           </div>,
@@ -175,25 +173,25 @@ export function GuideTip({
 // ---------------------------------------------------------------------------
 function Purpose({ children }: { children: React.ReactNode }) {
   return (
-    <p className="bg-blue-50/70 text-blue-900 rounded-lg px-3 py-2">
+    <p className="bg-modelo-claro text-modelo rounded-lg px-3 py-2">
       <strong>Para que serve:</strong> {children}
     </p>
   );
 }
 
 function H({ children }: { children: React.ReactNode }) {
-  return <p className="font-bold text-[#141414] text-[11px] uppercase tracking-wider">{children}</p>;
+  return <p className="font-semibold text-tinta text-xs">{children}</p>;
 }
 
 type Row = { cells: React.ReactNode[]; active?: boolean };
 
 function Table({ head, rows }: { head: string[]; rows: Row[] }) {
   return (
-    <table className="w-full border-collapse text-[11px]">
+    <table className="w-full border-collapse text-xs">
       <thead>
-        <tr className="text-[#5c5c5c]">
+        <tr className="text-tinta-2">
           {head.map((h) => (
-            <th key={h} className="text-left font-semibold py-1 pr-2 border-b border-[#141414]/10 align-bottom">
+            <th key={h} className="text-left font-semibold py-1 pr-2 border-b border-linha align-bottom">
               {h}
             </th>
           ))}
@@ -201,12 +199,12 @@ function Table({ head, rows }: { head: string[]; rows: Row[] }) {
       </thead>
       <tbody>
         {rows.map((r, i) => (
-          <tr key={i} className={cn('align-top', r.active && 'bg-amber-50')}>
+          <tr key={i} className={cn('align-top', r.active && 'bg-modelo-claro')}>
             {r.cells.map((c, j) => (
-              <td key={j} className={cn('py-1.5 pr-2 border-b border-[#141414]/5', j === 0 && 'font-semibold whitespace-nowrap')}>
+              <td key={j} className={cn('py-1.5 pr-2 border-b border-linha', j === 0 && 'font-semibold whitespace-nowrap')}>
                 {c}
                 {r.active && j === 0 && (
-                  <span className="ml-1 text-[9px] font-bold uppercase text-amber-800 bg-amber-100 rounded px-1">agora</span>
+                  <span className="ml-1 text-xs font-medium text-white bg-modelo rounded-sm px-1">agora</span>
                 )}
               </td>
             ))}
@@ -218,7 +216,7 @@ function Table({ head, rows }: { head: string[]; rows: Row[] }) {
 }
 
 function Now({ children }: { children: React.ReactNode }) {
-  return <p className="font-mono text-[11px] bg-[#F7F7F6] rounded-lg px-3 py-2 text-[#141414]">{children}</p>;
+  return <p className="text-xs bg-fundo rounded-lg px-3 py-2 text-tinta">{children}</p>;
 }
 
 const inRange = (v: number | null, lo: number, hi: number) => v != null && v >= lo && v < hi;
@@ -287,7 +285,7 @@ export function VolGuide({ ctx }: { ctx: GuideCtx }) {
             cells: [
               'A realizada foi inflada por 1 dia?',
               'A robusta ou a de 10d ficam bem abaixo da de 30d',
-              <>O sinal de "barata" contra a realizada é falso: o mercado já precificou o fim da agitação.{ctx.evento && <strong className="text-amber-800"> O painel detectou um evento neste ativo.</strong>}</>,
+              <>O sinal de "barata" contra a realizada é falso: o mercado já precificou o fim da agitação.{ctx.evento && <strong className="text-tinta"> O painel detectou um evento neste ativo.</strong>}</>,
             ],
             active: ctx.evento,
           },
@@ -379,7 +377,7 @@ export function FaixaGuide({ ctx }: { ctx: GuideCtx }) {
         ]}
       />
       <H>Uso 3 · Faixa do Monte Carlo vs faixa da IV</H>
-      <p className="font-mono text-[11px]">faixa IV = spot × e^(±1,645 × IV × √(pregões/252))</p>
+      <p className="text-xs">faixa IV = spot × e^(±1,645 × IV × √(pregões/252))</p>
       <Table
         head={['Se…', 'Leitura']}
         rows={[
@@ -422,30 +420,30 @@ export function MatrizGuide({ ctx }: { ctx: GuideCtx }) {
       <Now>
         Agora: P(regime de alta) {pct(p)} · razão IV/prevista {num(ctx.razaoPrev)}
       </Now>
-      <table className="w-full border-collapse text-[11px]">
+      <table className="w-full border-collapse text-xs">
         <thead>
-          <tr className="text-[#5c5c5c]">
-            <th className="py-1 pr-2 border-b border-[#141414]/10" />
+          <tr className="text-tinta-2">
+            <th className="py-1 pr-2 border-b border-linha" />
             {['Vol barata (< 0,8)', 'Vol justa (0,8–1,2)', 'Vol cara (> 1,2)'].map((h) => (
-              <th key={h} className="text-left font-semibold py-1 pr-2 border-b border-[#141414]/10">{h}</th>
+              <th key={h} className="text-left font-semibold py-1 pr-2 border-b border-linha">{h}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {linhas.map((l, i) => (
             <tr key={l} className="align-top">
-              <td className="font-semibold py-1.5 pr-2 border-b border-[#141414]/5">{l}</td>
+              <td className="font-semibold py-1.5 pr-2 border-b border-linha">{l}</td>
               {celulas[i].map((c, j) => (
                 <td
                   key={j}
                   className={cn(
-                    'py-1.5 pr-2 border-b border-[#141414]/5',
-                    i === lin && j === col && 'bg-amber-50 outline outline-1 outline-amber-300 rounded'
+                    'py-1.5 pr-2 border-b border-linha',
+                    i === lin && j === col && 'bg-modelo-claro outline outline-1 outline-modelo/40 rounded-sm'
                   )}
                 >
                   {c}
                   {i === lin && j === col && (
-                    <span className="ml-1 text-[9px] font-bold uppercase text-amber-800 bg-amber-100 rounded px-1">agora</span>
+                    <span className="ml-1 text-xs font-medium text-white bg-modelo rounded-sm px-1">agora</span>
                   )}
                 </td>
               ))}
@@ -568,7 +566,7 @@ export function ColEdgeGuide() {
   return (
     <>
       <Purpose>apontar as séries em que o mercado está mais longe do preço do modelo.</Purpose>
-      <p className="font-mono text-[11px]">Mercado × justo = preço médio (ou último) ÷ justo − 1</p>
+      <p className="text-xs">Mercado × justo = preço médio (ou último) ÷ justo − 1</p>
       <Table
         head={['Valor (referência)', 'Leitura', 'Candidata a']}
         rows={[

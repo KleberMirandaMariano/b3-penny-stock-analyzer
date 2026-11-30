@@ -6,7 +6,8 @@ import { ProbabilityPanel, ProbCell } from './components/ProbabilityPanel';
 import { getProbResumo, type ProbResumo } from './services/probService';
 import { liquidezSerie, liquidezAtivo, brlCompacto, NIVEL_LABEL, LIQ, type LiquidezSerie, type LiquidezAtivo, type NivelLiquidez } from './liquidez';
 import { GuideTip, RegimeGuide, VolGuide, MonteCarloGuide, FaixaGuide, MatrizGuide, ColVIGuide, ColDeltaGuide, ColJustoGuide, ColEdgeGuide, ColPExercGuide, type GuideCtx, type ColCtx } from './components/QuantGuides';
-import { cn, type StockData, type OptionData } from './utils';
+import { cn, fmtBRL, fmtNum, fmtInt, fmtPct, fmtVar, fmtProb, fmtData, SEM_DADO, type StockData, type OptionData } from './utils';
+import { COR, TOOLTIP_STYLE } from './tokens';
 import { calcIV, calcGreeks, bsPrice, normCDF } from './blackScholes';
 import { bayesianUpdate, bayesianSensitivity } from './bayesian';
 import {
@@ -150,9 +151,9 @@ export default function App() {
     const targetTicker = searchTerm.trim() ? searchTerm.trim().toUpperCase() : undefined;
     
     setRefreshing(true);
-    setUpdateMsg(targetTicker ? `Pesquisando ${targetTicker}...` : 'Solicitando pesquisa geral...');
+    setUpdateMsg(targetTicker ? `Atualizando ${targetTicker}…` : 'Atualizando todos os dados…');
     const { ok, mensagem } = await triggerUpdate(targetTicker);
-    setUpdateMsg(ok ? '✓ Atualização iniciada — aguardando conclusão...' : `Erro: ${mensagem}`);
+    setUpdateMsg(ok ? 'Atualização iniciada. A tabela recarrega quando terminar.' : `Erro: ${mensagem}`);
 
     if (ok) {
       // Poll /api/status a cada 3s até updateInProgress=false (máx 90s)
@@ -250,10 +251,10 @@ export default function App() {
   // ---- estados de carregamento / erro --------------------------------------
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F5F5F4] flex items-center justify-center">
+      <div className="min-h-screen bg-fundo flex items-center justify-center">
         <div className="text-center space-y-4">
-          <div className="w-10 h-10 border-2 border-[#141414] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm text-[#141414]/60 font-mono">Carregando dados da B3...</p>
+          <div className="w-10 h-10 border-2 border-tinta border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm text-tinta-2">Carregando dados da B3…</p>
         </div>
       </div>
     );
@@ -261,14 +262,14 @@ export default function App() {
 
   if (error && allStocks.length === 0) {
     return (
-      <div className="min-h-screen bg-[#F5F5F4] flex items-center justify-center p-8">
-        <div className="bg-white rounded-2xl border border-rose-200 p-8 max-w-md text-center space-y-4">
-          <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto" />
+      <div className="min-h-screen bg-fundo flex items-center justify-center p-8">
+        <div className="bg-white rounded-lg border border-baixa/30 p-8 max-w-md text-center space-y-4">
+          <AlertTriangle className="w-10 h-10 text-baixa mx-auto" />
           <h2 className="font-bold text-lg">Erro ao carregar dados</h2>
-          <p className="text-sm text-[#141414]/60">{error}</p>
+          <p className="text-sm text-tinta-2">{error}</p>
           <button
             onClick={loadData}
-            className="px-6 py-2 bg-[#141414] text-white rounded-full text-sm hover:bg-[#141414]/80 transition-colors"
+            className="px-6 py-2 bg-tinta text-white rounded-full text-sm hover:bg-tinta/80 transition-colors"
           >
             Tentar novamente
           </button>
@@ -281,17 +282,17 @@ export default function App() {
   // ---- página: lista de ativos ---------------------------------------------
   if (showStocksList) {
     return (
-      <div className="min-h-screen bg-[#F5F5F4] text-[#141414] font-sans">
-        <div className="bg-white border-b border-[#141414]/10 px-6 py-4 flex items-center gap-4 sticky top-0 z-10">
+      <div className="min-h-screen bg-fundo text-tinta font-sans">
+        <div className="bg-white border-b border-linha px-6 py-4 flex items-center gap-4 sticky top-0 z-10">
           <button
             onClick={() => setShowStocksList(false)}
-            className="p-2 rounded-full hover:bg-[#F5F5F4] transition-colors"
+            className="p-2 rounded-full hover:bg-fundo transition-colors"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
           <div>
-            <h2 className="font-bold text-lg">Carteira Monitorada</h2>
-            <p className="text-xs text-[#141414]/40">{displayStocks.length} ativos</p>
+            <h2 className="font-bold text-lg">Carteira monitorada</h2>
+            <p className="text-xs text-tinta-2">{displayStocks.length} ativos</p>
           </div>
         </div>
         <div className="max-w-2xl mx-auto p-6 space-y-2">
@@ -301,20 +302,20 @@ export default function App() {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.03 }}
-              className="bg-white rounded-2xl border border-[#141414]/5 px-5 py-4 flex items-center justify-between hover:border-[#141414]/20 transition-all cursor-pointer"
+              className="bg-white rounded-lg border border-linha px-5 py-4 flex items-center justify-between hover:border-tinta-2 transition-colors cursor-pointer"
               onClick={() => { setShowStocksList(false); setSelectedTicker(stock.ticker); }}
             >
               <div className="flex items-center gap-4">
-                <span className="text-[10px] font-bold text-[#141414]/30 w-5 text-right">{idx + 1}</span>
+                <span className="text-xs font-medium text-tinta-2 w-5 text-right">{idx + 1}</span>
                 <div>
-                  <p className="font-mono font-bold text-sm">{stock.ticker}</p>
-                  <p className="text-xs text-[#141414]/50 truncate max-w-[200px]">{stock.empresa}</p>
+                  <p className="font-mono font-semibold text-sm">{stock.ticker}</p>
+                  <p className="text-xs text-tinta-2 truncate max-w-[200px]">{stock.empresa}</p>
                 </div>
               </div>
               <div className="text-right">
-                <p className="font-mono font-bold text-sm">R$ {stock.preco.toFixed(2)}</p>
-                <p className={cn("text-xs font-mono", varClass(stock.varDia))}>
-                  {fmtPct(stock.varDia)}
+                <p className="font-bold text-sm">{fmtBRL(stock.preco)}</p>
+                <p className={cn("text-xs", varClass(stock.varDia))}>
+                  {fmtVar(stock.varDia)}
                 </p>
               </div>
             </motion.div>
@@ -326,40 +327,40 @@ export default function App() {
 
   // ---- render principal ----------------------------------------------------
   return (
-    <div className="min-h-screen bg-[#F5F5F4] text-[#141414] font-sans p-4 md:p-8">
+    <div className="min-h-screen bg-fundo text-tinta font-sans p-4 md:p-8">
       <div className="max-w-7xl mx-auto space-y-8">
 
         {/* Header */}
-        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#141414]/10 pb-6">
+        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-linha pb-6">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Stock Radar BR</h1>
+            <h1 className="text-xl font-bold tracking-tight">Stock Radar BR</h1>
           </div>
           <div className="flex items-center gap-3 flex-wrap">
             {/* Badge de fonte */}
             <div className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider",
+              "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium",
               isLive
-                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                : "bg-amber-50 text-amber-700 border border-amber-200"
+                ? "bg-white text-tinta-2 border border-linha"
+                : "bg-alerta-claro text-alerta-texto border border-alerta/50"
             )}>
               {isLive ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-              {isLive ? 'Dados ao Vivo' : 'Cache Estático'}
+              {isLive ? 'Dados ao vivo' : 'Dados de reserva'}
             </div>
 
             {/* Busca */}
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#141414]/40" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-tinta-2" />
               <input
                 type="text"
-                placeholder="Buscar qualquer ativo..."
-                className="pl-10 pr-8 py-2 bg-white border border-[#141414]/10 rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-[#141414]/10 w-full md:w-64 transition-all"
+                placeholder="Buscar ticker ou empresa"
+                className="pl-10 pr-8 py-2 bg-white border border-linha rounded-full text-sm w-full md:w-64 transition-colors"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
               {isSearching && (
                 <button
                   onClick={() => setSearchTerm('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#141414]/30 hover:text-[#141414]/60"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-tinta-2 hover:text-tinta-2"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -370,31 +371,31 @@ export default function App() {
             <button
               onClick={handleRefresh}
               disabled={refreshing}
-              title={searchTerm.trim() ? `Pesquisar e atualizar dados de ${searchTerm.toUpperCase()}` : "Pesquisar e atualizar todos os dados"}
+              title={searchTerm.trim() ? `Baixar de novo os dados de ${searchTerm.toUpperCase()}` : "Baixar de novo os dados de todas as ações"}
               className={cn(
-                "flex items-center gap-2 px-6 py-2.5 rounded-full text-sm font-bold transition-all border",
+                "flex items-center gap-2 px-6 py-2.5 rounded-full text-sm font-bold transition-colors border",
                 refreshing
-                  ? "bg-[#141414] text-white/50 border-[#141414] cursor-not-allowed shadow-none"
-                  : "bg-[#141414] text-white border-[#141414] hover:bg-[#141414]/90 shadow-md hover:shadow-lg hover:-translate-y-0.5"
+                  ? "bg-tinta text-white/80 border-tinta cursor-not-allowed shadow-none"
+                  : "bg-tinta text-white border-tinta hover:bg-tinta/90"
               )}
             >
               <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} />
-              {refreshing ? 'Pesquisando...' : 'Pesquisar'}
+              {refreshing ? 'Atualizando…' : 'Atualizar dados'}
             </button>
 
             {/* Última atualização */}
             <div className="hidden lg:block text-right">
-              <p className="text-[10px] uppercase font-bold text-[#141414]/40">Última Atualização</p>
-              <p className="text-xs font-mono">{lastUpdate}</p>
+              <p className="text-xs font-medium text-tinta-2">Última atualização</p>
+              <p className="text-xs">{lastUpdate}</p>
             </div>
 
             {/* Usuário logado + sair */}
             {me?.email && (
-              <div className="flex items-center gap-2 pl-3 border-l border-[#141414]/10">
-                <span className="hidden md:inline text-[11px] text-[#141414]/50 max-w-[160px] truncate" title={me.email}>{me.email}</span>
+              <div className="flex items-center gap-2 pl-3 border-l border-linha">
+                <span className="hidden md:inline text-xs text-tinta-2 max-w-[160px] truncate" title={me.email}>{me.email}</span>
                 <a
                   href={me.logoutUrl ?? '/_oauth/logout'}
-                  className="text-[11px] font-semibold text-[#141414]/60 hover:text-[#141414] border border-[#141414]/10 rounded-full px-3 py-1.5 transition-colors"
+                  className="text-xs font-semibold text-tinta-2 hover:text-tinta border border-linha rounded-full px-3 py-1.5 transition-colors"
                 >
                   Sair
                 </a>
@@ -410,7 +411,7 @@ export default function App() {
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-sm text-blue-700"
+              className="bg-modelo-claro border border-modelo/30 rounded-md px-4 py-3 text-sm text-modelo"
             >
               {updateMsg}
             </motion.div>
@@ -419,13 +420,13 @@ export default function App() {
 
         {/* Vista de busca: só tabela */}
         {isSearching ? (
-          <div className="bg-white rounded-2xl border border-[#141414]/5 shadow-sm overflow-hidden">
-            <div className="p-6 border-b border-[#141414]/5 flex items-center justify-between">
+          <div className="bg-white rounded-lg border border-linha overflow-hidden">
+            <div className="p-6 border-b border-linha flex items-center justify-between">
               <div>
                 <h3 className="font-semibold text-lg">Resultados para "{searchTerm}"</h3>
-                <p className="text-xs text-[#141414]/40 mt-0.5">{filteredStocks.length} ativo{filteredStocks.length !== 1 ? 's' : ''} encontrado{filteredStocks.length !== 1 ? 's' : ''}</p>
+                <p className="text-xs text-tinta-2 mt-0.5">{filteredStocks.length} ativo{filteredStocks.length !== 1 ? 's' : ''} encontrado{filteredStocks.length !== 1 ? 's' : ''}</p>
               </div>
-              <Activity className="w-4 h-4 text-[#141414]/40" />
+              <Activity className="w-4 h-4 text-tinta-2" />
             </div>
             <StocksTable
               stocks={filteredStocks}
@@ -443,23 +444,23 @@ export default function App() {
             {/* Stats Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <StatCard
-                label="Total de Ativos"
+                label="Total de ativos"
                 value={displayStocks.length}
                 icon={<Layers className="w-4 h-4" />}
                 onIconClick={() => setShowStocksList(true)}
               />
-              <StatCard label="Preço Médio" value={`R$ ${stats.avgPrice.toFixed(2)}`} icon={<DollarSign className="w-4 h-4" />} />
+              <StatCard label="Preço médio" value={fmtBRL(stats.avgPrice)} icon={<DollarSign className="w-4 h-4" />} />
               <StatCard
-                label="Maior Alta (Dia)"
-                value={stats.topGainer?.ticker ?? '-'}
-                subValue={stats.topGainer?.varDia != null ? `${stats.topGainer.varDia.toFixed(2)}%` : undefined}
-                icon={<TrendingUp className="w-4 h-4 text-emerald-500" />}
+                label="Maior alta do dia"
+                value={stats.topGainer?.ticker ?? SEM_DADO}
+                subValue={stats.topGainer?.varDia != null ? fmtVar(stats.topGainer.varDia) : undefined}
+                icon={<TrendingUp className="w-4 h-4 text-alta" />}
               />
               <StatCard
-                label="Maior Baixa (Dia)"
-                value={stats.topLoser?.ticker ?? '-'}
-                subValue={stats.topLoser?.varDia != null ? `${stats.topLoser.varDia.toFixed(2)}%` : undefined}
-                icon={<TrendingDown className="w-4 h-4 text-rose-500" />}
+                label="Maior baixa do dia"
+                value={stats.topLoser?.ticker ?? SEM_DADO}
+                subValue={stats.topLoser?.varDia != null ? fmtVar(stats.topLoser.varDia) : undefined}
+                icon={<TrendingDown className="w-4 h-4 text-baixa" />}
               />
             </div>
 
@@ -468,13 +469,13 @@ export default function App() {
           <div className="xl:col-span-2 flex flex-col">
 
             {/* Comparativo de Preços (estica até a altura do card ao lado) */}
-            <div className="flex-1 bg-white p-4 md:p-6 rounded-2xl border border-[#141414]/5 shadow-sm">
+            <div className="flex-1 bg-white p-4 md:p-6 rounded-lg border border-linha">
               <div className="flex items-center justify-between mb-6">
                 <div>
-                  <h3 className="font-semibold text-lg">Comparativo de Preços</h3>
-                  <p className="text-xs text-[#141414]/40">Clique em uma barra para ver o histórico detalhado</p>
+                  <h3 className="font-semibold text-lg">Comparativo de preços</h3>
+                  <p className="text-xs text-tinta-2">Clique em uma barra para ver o histórico detalhado</p>
                 </div>
-                <BarChart3 className="w-4 h-4 text-[#141414]/40" />
+                <BarChart3 className="w-4 h-4 text-tinta-2" />
               </div>
               <div className="h-[250px] md:h-[300px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
@@ -483,15 +484,15 @@ export default function App() {
                     margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
                     onClick={(data) => data && setSelectedTicker(data.activeLabel ?? null)}
                   >
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#14141410" />
-                    <XAxis dataKey="ticker" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 500 }} />
-                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10 }} />
-                    <Tooltip contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)', fontSize: '12px' }} cursor={{ fill: '#14141405' }} />
-                    <Bar dataKey="preco" fill="#141414" radius={[4, 4, 0, 0]} barSize={32} className="cursor-pointer">
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={COR.linha} />
+                    <XAxis dataKey="ticker" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: COR.tinta2 }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: COR.tinta2 }} />
+                    <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: COR.fundo }} />
+                    <Bar dataKey="preco" fill={COR.tinta} radius={[4, 4, 0, 0]} barSize={32} className="cursor-pointer">
                       {displayStocks.map((entry, index) => (
                         <Cell
                           key={`cell-${index}`}
-                          fill={entry.ticker === selectedTicker ? '#3b82f6' : '#141414'}
+                          fill={entry.ticker === selectedTicker ? COR.modelo : COR.tinta}
                           fillOpacity={entry.ticker === selectedTicker ? 1 : 0.8}
                         />
                       ))}
@@ -507,18 +508,18 @@ export default function App() {
         </div>
 
         {/* Tabela */}
-        <div className="bg-white rounded-2xl border border-[#141414]/5 shadow-sm overflow-hidden">
-          <div className="p-6 border-b border-[#141414]/5 flex items-center justify-between">
+        <div className="bg-white rounded-lg border border-linha overflow-hidden">
+          <div className="p-6 border-b border-linha flex items-center justify-between">
             <div>
-              <h3 className="font-semibold text-lg">Visão Detalhada</h3>
-              <p className="text-xs text-[#141414]/40 mt-0.5">{filteredStocks.length} de {displayStocks.length} ativos</p>
+              <h3 className="font-semibold text-lg">Visão detalhada</h3>
+              <p className="text-xs text-tinta-2 mt-0.5">{filteredStocks.length} de {displayStocks.length} ativos</p>
             </div>
-            <Activity className="w-4 h-4 text-[#141414]/40" />
+            <Activity className="w-4 h-4 text-tinta-2" />
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#F5F5F4]/50 border-b border-[#141414]/5">
+                <tr className="bg-fundo border-b border-linha">
                   <TableHead label="Ticker" sortKey="ticker" onSort={handleSort} />
                   <TableHead label="Empresa" sortKey="empresa" onSort={handleSort} />
                   <TableHead label="Preço" sortKey="preco" onSort={handleSort} />
@@ -546,40 +547,40 @@ export default function App() {
                           toggleExpand(stock.ticker);
                         }}
                         className={cn(
-                          "border-b border-[#141414]/5 hover:bg-[#F5F5F4]/30 transition-colors cursor-pointer",
-                          selectedTicker === stock.ticker && "bg-blue-50/20"
+                          "border-b border-linha hover:bg-fundo transition-colors cursor-pointer",
+                          selectedTicker === stock.ticker && "bg-modelo-claro"
                         )}
                       >
-                        <td className="px-6 py-4 font-mono font-bold text-sm">
+                        <td className="px-6 py-4 font-mono font-semibold text-sm">
                           <div className="flex items-center gap-2">
                             <motion.span
                               animate={{ rotate: expandedTickers.has(stock.ticker) ? 180 : 0 }}
-                              className="text-[#141414]/20"
+                              className="text-tinta-2"
                             >
                               ▾
                             </motion.span>
                             {stock.ticker}
                           </div>
                         </td>
-                        <td className="px-6 py-4 text-sm text-[#141414]/70 truncate max-w-[200px]">{stock.empresa}</td>
-                        <td className="px-6 py-4 font-mono text-sm">R$ {stock.preco.toFixed(2)}</td>
+                        <td className="px-6 py-4 text-sm text-tinta truncate max-w-[200px]">{stock.empresa}</td>
+                        <td className="px-6 py-4 text-sm whitespace-nowrap">{fmtBRL(stock.preco)}</td>
                         <td className="px-6 py-4 whitespace-nowrap">
                           <ProbCell p={stock.pAlta3m} onOpen={() => setProbTicker(stock.ticker)} />
                         </td>
-                        <td className="px-6 py-4 text-xs uppercase tracking-wider text-[#141414]/50">{stock.setor}</td>
-                        <td className={cn("px-6 py-4 font-mono text-sm", varClass(stock.varDia))}>
-                          {fmtPct(stock.varDia)}
+                        <td className="px-6 py-4 text-xs text-tinta-2">{stock.setor}</td>
+                        <td className={cn("px-6 py-4 text-sm", varClass(stock.varDia))}>
+                          {fmtVar(stock.varDia)}
                         </td>
-                        <td className={cn("px-6 py-4 font-mono text-sm", varClass(stock.varSemana))}>
-                          {fmtPct(stock.varSemana)}
+                        <td className={cn("px-6 py-4 text-sm", varClass(stock.varSemana))}>
+                          {fmtVar(stock.varSemana)}
                         </td>
-                        <td className={cn("px-6 py-4 font-mono text-sm", varClass(stock.var1a))}>
-                          {fmtPct(stock.var1a)}
+                        <td className={cn("px-6 py-4 text-sm", varClass(stock.var1a))}>
+                          {fmtVar(stock.var1a)}
                         </td>
-                        <td className="px-6 py-4 font-mono text-sm">{stock.pl?.toFixed(2) ?? '-'}</td>
-                        <td className="px-6 py-4 font-mono text-sm">{stock.pvp?.toFixed(2) ?? '-'}</td>
-                        <td className={cn("px-6 py-4 font-mono text-sm", varClass(stock.upsideGraham))}>
-                          {fmtPct(stock.upsideGraham)}
+                        <td className="px-6 py-4 text-sm">{fmtNum(stock.pl)}</td>
+                        <td className="px-6 py-4 text-sm">{fmtNum(stock.pvp)}</td>
+                        <td className={cn("px-6 py-4 text-sm", varClass(stock.upsideGraham))}>
+                          {fmtVar(stock.upsideGraham)}
                         </td>
                       </motion.tr>
 
@@ -618,11 +619,11 @@ export default function App() {
 
                 {/* Footer */}
         <footer className="pt-8 pb-12 text-center space-y-2">
-          <p className="text-[10px] uppercase tracking-[0.2em] text-[#141414]/40">
-            Atualizado em: {lastUpdate || new Date().toLocaleDateString('pt-BR')}
+          <p className="text-xs text-tinta-2">
+            Atualizado em {lastUpdate || fmtData(new Date().toISOString())}
             {fonte && <> · Fonte: {fonte}</>}
           </p>
-          <p className="text-[10px] uppercase tracking-[0.2em] text-[#141414]/40">
+          <p className="text-xs text-tinta-2">
             Não representa recomendação de investimento. Dados: B3, rb3, Yahoo Finance.
           </p>
         </footer>
@@ -634,14 +635,10 @@ export default function App() {
 // ---------------------------------------------------------------------------
 // Helpers de formatação
 // ---------------------------------------------------------------------------
-function fmtPct(val: number | null): string {
-  if (val == null) return '-';
-  return `${val > 0 ? '+' : ''}${val.toFixed(2)}%`;
-}
 
 function varClass(val: number | null): string {
-  if (val == null) return 'text-[#141414]/40';
-  return val > 0 ? 'text-emerald-600' : val < 0 ? 'text-rose-600' : 'text-[#141414]/40';
+  if (val == null) return 'text-tinta-2';
+  return val > 0 ? 'text-alta' : val < 0 ? 'text-baixa' : 'text-tinta-2';
 }
 
 // ---------------------------------------------------------------------------
@@ -670,7 +667,7 @@ function StocksTable({
     <div className="overflow-x-auto">
       <table className="w-full text-left border-collapse">
         <thead>
-          <tr className="bg-[#F5F5F4]/50 border-b border-[#141414]/5">
+          <tr className="bg-fundo border-b border-linha">
             <TableHead label="Ticker" sortKey="ticker" onSort={onSort} />
             <TableHead label="Empresa" sortKey="empresa" onSort={onSort} />
             <TableHead label="Preço" sortKey="preco" onSort={onSort} />
@@ -690,15 +687,15 @@ function StocksTable({
                 <tr
                   onClick={() => onRowClick(stock.ticker)}
                   className={cn(
-                    "border-b border-[#141414]/5 hover:bg-[#F5F5F4]/30 transition-colors cursor-pointer",
-                    selectedTicker === stock.ticker && "bg-blue-50/20"
+                    "border-b border-linha hover:bg-fundo transition-colors cursor-pointer",
+                    selectedTicker === stock.ticker && "bg-modelo-claro"
                   )}
                 >
-                  <td className="px-6 py-4 font-mono font-bold text-sm">
+                  <td className="px-6 py-4 font-mono font-semibold text-sm">
                     <div className="flex items-center gap-2">
                       <span
                         className={cn(
-                          "text-[#141414]/20 transition-transform duration-200 inline-block",
+                          "text-tinta-2 transition-transform duration-200 inline-block",
                           expandedTickers.has(stock.ticker) && "rotate-180"
                         )}
                       >
@@ -707,25 +704,25 @@ function StocksTable({
                       {stock.ticker}
                     </div>
                   </td>
-                  <td className="px-6 py-4 text-sm text-[#141414]/70 truncate max-w-[200px]">{stock.empresa}</td>
-                  <td className="px-6 py-4 font-mono text-sm">R$ {stock.preco.toFixed(2)}</td>
+                  <td className="px-6 py-4 text-sm text-tinta truncate max-w-[200px]">{stock.empresa}</td>
+                  <td className="px-6 py-4 text-sm whitespace-nowrap">{fmtBRL(stock.preco)}</td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <ProbCell p={stock.pAlta3m} onOpen={() => onOpenProb(stock.ticker)} />
                   </td>
-                  <td className="px-6 py-4 text-xs uppercase tracking-wider text-[#141414]/50">{stock.setor}</td>
-                  <td className={cn("px-6 py-4 font-mono text-sm", varClass(stock.varDia))}>
-                    {fmtPct(stock.varDia)}
+                  <td className="px-6 py-4 text-xs text-tinta-2">{stock.setor}</td>
+                  <td className={cn("px-6 py-4 text-sm", varClass(stock.varDia))}>
+                    {fmtVar(stock.varDia)}
                   </td>
-                  <td className={cn("px-6 py-4 font-mono text-sm", varClass(stock.varSemana))}>
-                    {fmtPct(stock.varSemana)}
+                  <td className={cn("px-6 py-4 text-sm", varClass(stock.varSemana))}>
+                    {fmtVar(stock.varSemana)}
                   </td>
-                  <td className={cn("px-6 py-4 font-mono text-sm", varClass(stock.var1a))}>
-                    {fmtPct(stock.var1a)}
+                  <td className={cn("px-6 py-4 text-sm", varClass(stock.var1a))}>
+                    {fmtVar(stock.var1a)}
                   </td>
-                  <td className="px-6 py-4 font-mono text-sm">{stock.pl?.toFixed(2) ?? '-'}</td>
-                  <td className="px-6 py-4 font-mono text-sm">{stock.pvp?.toFixed(2) ?? '-'}</td>
-                  <td className={cn("px-6 py-4 font-mono text-sm", varClass(stock.upsideGraham))}>
-                    {fmtPct(stock.upsideGraham)}
+                  <td className="px-6 py-4 text-sm">{fmtNum(stock.pl)}</td>
+                  <td className="px-6 py-4 text-sm">{fmtNum(stock.pvp)}</td>
+                  <td className={cn("px-6 py-4 text-sm", varClass(stock.upsideGraham))}>
+                    {fmtVar(stock.upsideGraham)}
                   </td>
                 </tr>
 
@@ -755,13 +752,13 @@ function StatCard({
   label: string; value: string | number; subValue?: string; icon: React.ReactNode; onIconClick?: () => void;
 }) {
   return (
-    <div className="bg-white p-6 rounded-2xl border border-[#141414]/5 shadow-sm flex flex-col justify-between group hover:border-[#141414]/20 transition-all">
+    <div className="bg-white p-6 rounded-lg border border-linha flex flex-col justify-between group hover:border-tinta-2 transition-colors">
       <div className="flex items-center justify-between mb-4">
-        <span className="text-[10px] uppercase font-bold tracking-widest text-[#141414]/40">{label}</span>
+        <span className="text-xs font-medium text-tinta-2">{label}</span>
         <div
           onClick={onIconClick}
           className={cn(
-            "p-2 bg-[#F5F5F4] rounded-lg group-hover:bg-[#141414] group-hover:text-white transition-colors",
+            "p-2 bg-fundo rounded-lg group-hover:bg-tinta group-hover:text-white transition-colors",
             onIconClick && "cursor-pointer"
           )}
         >
@@ -769,8 +766,8 @@ function StatCard({
         </div>
       </div>
       <div className="flex items-baseline gap-2">
-        <span className="text-2xl font-bold">{value}</span>
-        {subValue && <span className="text-sm font-mono text-[#141414]/40">{subValue}</span>}
+        <span className="text-xl font-bold">{value}</span>
+        {subValue && <span className="text-sm text-tinta-2">{subValue}</span>}
       </div>
     </div>
   );
@@ -783,7 +780,7 @@ function TableHead({
 }) {
   return (
     <th
-      className="px-6 py-4 text-[10px] uppercase font-bold tracking-widest text-[#141414]/40 cursor-pointer hover:text-[#141414] transition-colors"
+      className="px-6 py-4 text-xs font-medium text-tinta-2 cursor-pointer hover:text-tinta transition-colors"
       onClick={() => onSort(sortKey)}
     >
       <div className="flex items-center gap-2">
@@ -807,12 +804,12 @@ function getMoneyness(strike: number | null, currentPrice: number, tipo: 'CALL' 
 
 function MoneynessBadge({ moneyness }: { moneyness: 'ITM' | 'ATM' | 'OTM' }) {
   const styles = {
-    ITM: 'bg-emerald-100 text-emerald-700',
-    ATM: 'bg-amber-100 text-amber-700',
-    OTM: 'bg-[#141414]/5 text-[#141414]/40',
+    ITM: 'bg-tinta text-white border-tinta',
+    ATM: 'bg-white text-tinta border-tinta',
+    OTM: 'bg-white text-tinta-2 border-linha',
   };
   return (
-    <span translate="no" className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${styles[moneyness]}`}>
+    <span translate="no" className={`inline-block px-1.5 rounded-sm border text-xs font-medium ${styles[moneyness]}`}>
       {moneyness}
     </span>
   );
@@ -979,7 +976,7 @@ function OptionDetailModal({
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-black/20 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="fixed inset-0 z-40 bg-tinta/30 backdrop-blur-[2px]" onClick={onClose} />
       <motion.div
         initial={{ x: '100%' }}
         animate={{ x: 0 }}
@@ -989,27 +986,27 @@ function OptionDetailModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="border-b border-[#141414]/5 p-5 flex items-start justify-between">
+        <div className="border-b border-linha p-5 flex items-start justify-between">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2.5">
-              <span className="font-mono font-bold text-xl tracking-tight">{opt.ticker}</span>
+              <span className="font-mono font-semibold text-lg">{opt.ticker}</span>
               <MoneynessBadge moneyness={status} />
             </div>
             <div className="flex items-center gap-2">
               {opt.tipo === 'CALL' ? (
-                <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
+                <TrendingUp className="w-3.5 h-3.5 text-tinta-2" />
               ) : (
-                <TrendingDown className="w-3.5 h-3.5 text-rose-500" />
+                <TrendingDown className="w-3.5 h-3.5 text-tinta-2" />
               )}
-              <span className={`text-xs font-semibold ${opt.tipo === 'CALL' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                Opção {opt.tipo} · {opt.tipo === 'CALL' ? 'Direito de Compra' : 'Direito de Venda'}
+              <span className={`text-xs font-semibold text-tinta`}>
+                {opt.tipo}, {opt.tipo === 'CALL' ? 'direito de compra' : 'direito de venda'}
               </span>
-              <span className="text-[10px] text-[#141414]/30 font-mono">({stockTicker})</span>
+              <span className="font-mono text-xs text-tinta-2">({stockTicker})</span>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-[#F5F5F4] transition-colors text-[#141414]/40 hover:text-[#141414]"
+            className="p-1.5 rounded-lg hover:bg-fundo transition-colors text-tinta-2 hover:text-tinta"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1019,45 +1016,45 @@ function OptionDetailModal({
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {/* Key metrics */}
           <div className="grid grid-cols-2 gap-3">
-            <div className="bg-[#FBFBFA] rounded-xl p-4 border border-[#141414]/5">
-              <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest mb-1.5 flex items-center gap-1">
+            <div className="bg-fundo rounded-md p-4 border border-linha">
+              <div className="text-xs font-medium text-tinta-2 mb-1.5 flex items-center gap-1">
                 <DollarSign className="w-3 h-3" /> Prêmio
               </div>
-              <div className={`font-mono font-bold text-2xl ${opt.tipo === 'CALL' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                R$ {opt.preco?.toFixed(2) ?? '-'}
+              <div className={`font-bold text-xl text-tinta`}>
+                {fmtBRL(opt.preco)}
               </div>
             </div>
-            <div className="bg-[#FBFBFA] rounded-xl p-4 border border-[#141414]/5">
-              <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest mb-1.5 flex items-center gap-1">
+            <div className="bg-fundo rounded-md p-4 border border-linha">
+              <div className="text-xs font-medium text-tinta-2 mb-1.5 flex items-center gap-1">
                 <Target className="w-3 h-3" /> Strike
               </div>
-              <div className="font-mono font-bold text-2xl">R$ {opt.strike?.toFixed(2) ?? '-'}</div>
+              <div className="font-bold text-xl">{fmtBRL(opt.strike)}</div>
             </div>
           </div>
 
           {/* Situação */}
-          <div className="bg-[#FBFBFA] rounded-xl p-4 border border-[#141414]/5 space-y-3">
-            <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest">Situação no Mercado</div>
+          <div className="bg-fundo rounded-md p-4 border border-linha space-y-3">
+            <div className="text-xs font-medium text-tinta-2">Situação no mercado</div>
             <div className="flex items-center justify-between">
-              <span className="text-sm text-[#141414]/60">Preço do ativo ({stockTicker})</span>
-              <span className="font-mono font-bold text-sm">R$ {stockPrice.toFixed(2)}</span>
+              <span className="text-sm text-tinta-2">Preço do ativo ({stockTicker})</span>
+              <span className="font-bold text-sm">{fmtBRL(stockPrice)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-sm text-[#141414]/60">Status</span>
+              <span className="text-sm text-tinta-2">Status</span>
               <div className="flex items-center gap-2">
                 <MoneynessBadge moneyness={status} />
-                <span className="text-xs text-[#141414]/40">
+                <span className="text-xs text-tinta-2">
                   {status === 'ITM' ? '(no dinheiro)' : status === 'ATM' ? '(na batida)' : '(fora do dinheiro)'}
                 </span>
               </div>
             </div>
             {moneynessPct !== null && (
               <div className="flex items-center justify-between">
-                <span className="text-sm text-[#141414]/60 flex items-center gap-1">
+                <span className="text-sm text-tinta-2 flex items-center gap-1">
                   <Percent className="w-3 h-3" /> Distância do strike
                 </span>
-                <span className={`font-mono text-sm font-bold ${moneynessPct > 0 ? 'text-emerald-600' : moneynessPct < 0 ? 'text-rose-600' : 'text-[#141414]/40'}`}>
-                  {moneynessPct > 0 ? '+' : ''}{moneynessPct.toFixed(2)}%
+                <span className={`text-sm font-bold ${moneynessPct > 0 ? 'text-alta' : moneynessPct < 0 ? 'text-baixa' : 'text-tinta-2'}`}>
+                  {fmtVar(moneynessPct)}
                 </span>
               </div>
             )}
@@ -1068,31 +1065,31 @@ function OptionDetailModal({
 
           {/* Decomposição do prêmio */}
           {opt.preco != null && intrinsic !== null && timeValue !== null && (
-            <div className="bg-[#FBFBFA] rounded-xl p-4 border border-[#141414]/5 space-y-3">
-              <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest">Decomposição do Prêmio</div>
+            <div className="bg-fundo rounded-md p-4 border border-linha space-y-3">
+              <div className="text-xs font-medium text-tinta-2">Decomposição do prêmio</div>
               <div className="flex items-center justify-between">
-                <span className="text-sm text-[#141414]/60">Valor Intrínseco</span>
-                <span className="font-mono text-sm font-bold text-emerald-600">R$ {intrinsic.toFixed(2)}</span>
+                <span className="text-sm text-tinta-2">Valor intrínseco</span>
+                <span className="text-sm font-bold text-tinta">{fmtBRL(intrinsic)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-sm text-[#141414]/60">Valor do Tempo</span>
-                <span className="font-mono text-sm font-bold text-blue-600">R$ {timeValue.toFixed(2)}</span>
+                <span className="text-sm text-tinta-2">Valor do tempo</span>
+                <span className="text-sm font-bold text-tinta">{fmtBRL(timeValue)}</span>
               </div>
               {opt.preco > 0 && (
                 <div className="space-y-1.5">
-                  <div className="h-1.5 bg-[#141414]/5 rounded-full overflow-hidden flex">
+                  <div className="h-1.5 bg-fundo rounded-full overflow-hidden flex">
                     <div
-                      className="h-full bg-emerald-500 rounded-full transition-all"
+                      className="h-full bg-tinta"
                       style={{ width: `${Math.min(100, (intrinsic / opt.preco) * 100)}%` }}
                     />
                     <div
-                      className="h-full bg-blue-400 rounded-full transition-all"
+                      className="h-full bg-tinta/30"
                       style={{ width: `${Math.min(100, (timeValue / opt.preco) * 100)}%` }}
                     />
                   </div>
-                  <div className="flex justify-between text-[9px] text-[#141414]/40">
-                    <span className="text-emerald-600">■ Intrínseco {((intrinsic / opt.preco) * 100).toFixed(0)}%</span>
-                    <span className="text-blue-500">■ Tempo {((timeValue / opt.preco) * 100).toFixed(0)}%</span>
+                  <div className="flex justify-between text-xs text-tinta-2">
+                    <span className="text-tinta">■ Intrínseco {fmtProb(intrinsic / opt.preco)}</span>
+                    <span className="text-tinta-2">■ Tempo {fmtProb(timeValue / opt.preco)}</span>
                   </div>
                 </div>
               )}
@@ -1100,20 +1097,20 @@ function OptionDetailModal({
           )}
 
           {/* Vencimento */}
-          <div className="bg-[#FBFBFA] rounded-xl p-4 border border-[#141414]/5 space-y-3">
-            <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest flex items-center gap-1">
+          <div className="bg-fundo rounded-md p-4 border border-linha space-y-3">
+            <div className="text-xs font-medium text-tinta-2 flex items-center gap-1">
               <Calendar className="w-3 h-3" /> Vencimento
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-sm text-[#141414]/60">Data de vencimento</span>
-              <span className="font-mono text-sm font-bold">
-                {opt.vencimento ? new Date(opt.vencimento + 'T12:00:00Z').toLocaleDateString('pt-BR') : '-'}
+              <span className="text-sm text-tinta-2">Data de vencimento</span>
+              <span className="text-sm font-bold">
+                {fmtData(opt.vencimento)}
               </span>
             </div>
             {daysToExpiry !== null && (
               <div className="flex items-center justify-between">
-                <span className="text-sm text-[#141414]/60">Dias até vencimento</span>
-                <span className={`font-mono text-sm font-bold ${daysToExpiry <= 7 ? 'text-rose-600' : daysToExpiry <= 30 ? 'text-amber-600' : 'text-[#141414]'}`}>
+                <span className="text-sm text-tinta-2">Dias até vencimento</span>
+                <span className={`text-sm font-bold text-tinta`}>
                   {daysToExpiry} dias
                 </span>
               </div>
@@ -1122,112 +1119,112 @@ function OptionDetailModal({
 
           {/* Gregas */}
           {greeks && iv != null ? (
-            <div className="bg-[#FBFBFA] rounded-xl p-4 border border-[#141414]/5 space-y-3">
+            <div className="bg-fundo rounded-md p-4 border border-linha space-y-3">
               <div className="flex items-center justify-between">
-                <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest">Gregas (Black-Scholes)</div>
-                <span className="text-[9px] font-mono text-[#141414]/30">IV {(iv * 100).toFixed(1)}%</span>
+                <div className="text-xs font-medium text-tinta-2">Gregas (Black-Scholes)</div>
+                <span className="text-xs text-tinta-2">VI {fmtProb(iv, 1)}</span>
               </div>
               <div className="grid grid-cols-2 gap-x-4 gap-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-[#141414]/50">Δ Delta</span>
-                  <span className={`font-mono text-xs font-bold ${greeks.delta > 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                    {greeks.delta.toFixed(4)}
+                  <span className="text-xs text-tinta-2">Δ Delta</span>
+                  <span className={`text-xs font-bold text-tinta`}>
+                    {fmtNum(greeks.delta, 4)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-[#141414]/50">Γ Gamma</span>
-                  <span className="font-mono text-xs font-bold text-blue-600">
-                    {greeks.gamma.toFixed(4)}
+                  <span className="text-xs text-tinta-2">Γ Gamma</span>
+                  <span className="text-xs font-medium text-tinta">
+                    {fmtNum(greeks.gamma, 4)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-[#141414]/50">Θ Theta/dia</span>
-                  <span className="font-mono text-xs font-bold text-rose-600">
-                    {greeks.theta.toFixed(4)}
+                  <span className="text-xs text-tinta-2">Θ Theta/dia</span>
+                  <span className="text-xs font-semibold text-tinta">
+                    {fmtNum(greeks.theta, 4)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-[#141414]/50">V Vega/1%</span>
-                  <span className="font-mono text-xs font-bold text-purple-600">
-                    {greeks.vega.toFixed(4)}
+                  <span className="text-xs text-tinta-2">V Vega/1%</span>
+                  <span className="text-xs font-medium text-tinta">
+                    {fmtNum(greeks.vega, 4)}
                   </span>
                 </div>
               </div>
-              <div className="pt-1 border-t border-[#141414]/5">
-                <div className="text-[9px] text-[#141414]/30 leading-relaxed">
-                  Calculadas com Black-Scholes · Taxa SELIC {(SELIC * 100).toFixed(2)}% · Baseado no último preço de fechamento
+              <div className="pt-1 border-t border-linha">
+                <div className="text-xs text-tinta-2 leading-relaxed">
+                  Calculadas com Black-Scholes · Selic {fmtProb(SELIC, 2)} · Baseado no último preço de fechamento
                 </div>
               </div>
             </div>
           ) : T > 0 && opt.preco != null ? (
-            <div className="bg-[#FBFBFA] rounded-xl p-4 border border-[#141414]/5">
-              <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest mb-2">Gregas</div>
-              <p className="text-xs text-[#141414]/40">Não foi possível calcular a volatilidade implícita para esta opção.</p>
+            <div className="bg-fundo rounded-md p-4 border border-linha">
+              <div className="text-xs font-medium text-tinta-2 mb-2">Gregas</div>
+              <p className="text-xs text-tinta-2">Não foi possível calcular a volatilidade implícita para esta opção.</p>
             </div>
           ) : null}
 
           {/* Bid / Ask ao vivo */}
-          <div className={`rounded-xl p-4 border space-y-3 ${liveData ? 'bg-[#FBFBFA] border-[#141414]/5' : 'bg-amber-50 border-amber-200/60'}`}>
+          <div className={`rounded-md p-4 border space-y-3 bg-fundo border-linha`}>
             <div className="flex items-center justify-between">
-              <div className={`text-[9px] uppercase font-bold tracking-widest ${liveData ? 'text-[#141414]/40' : 'text-amber-700/70'}`}>
+              <div className={`text-xs font-bold text-tinta-2`}>
                 Ofertas (Yahoo Finance)
               </div>
               {liveLoading ? (
-                <RefreshCw className="w-3 h-3 animate-spin text-[#141414]/30" />
+                <RefreshCw className="w-3 h-3 animate-spin text-tinta-2" />
               ) : liveData ? (
-                <span className="text-[9px] font-mono text-[#141414]/30">~15 min delay</span>
+                <span className="text-xs text-tinta-2">atraso de ~15 min</span>
               ) : null}
             </div>
 
             {liveLoading ? (
-              <div className="flex items-center gap-2 py-2 text-[#141414]/40">
+              <div className="flex items-center gap-2 py-2 text-tinta-2">
                 <RefreshCw className="w-3 h-3 animate-spin" />
-                <span className="text-xs">Buscando dados ao vivo...</span>
+                <span className="text-xs">Buscando ofertas ao vivo…</span>
               </div>
             ) : liveData ? (
               <>
                 <div className="flex items-center gap-3">
-                  <div className="flex-1 text-center bg-white rounded-lg p-3 border border-[#141414]/5">
-                    <div className="text-[9px] text-[#141414]/40 font-bold uppercase mb-1">Bid</div>
-                    <div className="font-mono text-base font-bold text-emerald-600">
-                      {liveData.bid != null ? `R$ ${liveData.bid.toFixed(2)}` : 'N/D'}
+                  <div className="flex-1 text-center bg-white rounded-lg p-3 border border-linha">
+                    <div className="text-xs text-tinta-2 font-medium mb-1">Bid</div>
+                    <div className="text-base font-bold text-tinta">
+                      {fmtBRL(liveData.bid)}
                     </div>
                   </div>
-                  <div className="flex-1 text-center bg-white rounded-lg p-3 border border-[#141414]/5">
-                    <div className="text-[9px] text-[#141414]/40 font-bold uppercase mb-1">Ask</div>
-                    <div className="font-mono text-base font-bold text-rose-600">
-                      {liveData.ask != null ? `R$ ${liveData.ask.toFixed(2)}` : 'N/D'}
+                  <div className="flex-1 text-center bg-white rounded-lg p-3 border border-linha">
+                    <div className="text-xs text-tinta-2 font-medium mb-1">Ask</div>
+                    <div className="text-base font-bold text-tinta">
+                      {fmtBRL(liveData.ask)}
                     </div>
                   </div>
-                  <div className="flex-1 text-center bg-white rounded-lg p-3 border border-[#141414]/5">
-                    <div className="text-[9px] text-[#141414]/40 font-bold uppercase mb-1">Último</div>
-                    <div className={`font-mono text-base font-bold ${opt.tipo === 'CALL' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      R$ {(liveData.preco ?? opt.preco)?.toFixed(2) ?? '-'}
+                  <div className="flex-1 text-center bg-white rounded-lg p-3 border border-linha">
+                    <div className="text-xs text-tinta-2 font-medium mb-1">Último</div>
+                    <div className={`text-base font-bold text-tinta`}>
+                      {fmtBRL(liveData.preco ?? opt.preco)}
                     </div>
                   </div>
                 </div>
                 {(liveData.bid != null && liveData.ask != null) && (
-                  <div className="flex items-center justify-between text-xs text-[#141414]/50">
+                  <div className="flex items-center justify-between text-xs text-tinta-2">
                     <span>Spread</span>
-                    <span className="font-mono font-bold">
-                      R$ {(liveData.ask - liveData.bid).toFixed(2)}
+                    <span className="font-bold">
+                      {fmtBRL(liveData.ask - liveData.bid)}
                       {' '}
-                      ({liveData.bid > 0 ? (((liveData.ask - liveData.bid) / liveData.bid) * 100).toFixed(1) : '—'}%)
+                      ({liveData.bid > 0 ? fmtProb((liveData.ask - liveData.bid) / liveData.bid, 1) : SEM_DADO})
                     </span>
                   </div>
                 )}
                 {(liveData.volume != null || liveData.openInterest != null) && (
-                  <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#141414]/5">
+                  <div className="grid grid-cols-2 gap-2 pt-1 border-t border-linha">
                     {liveData.volume != null && (
                       <div className="flex items-center justify-between">
-                        <span className="text-xs text-[#141414]/50">Volume</span>
-                        <span className="font-mono text-xs font-bold">{liveData.volume.toLocaleString('pt-BR')}</span>
+                        <span className="text-xs text-tinta-2">Volume</span>
+                        <span className="text-xs font-semibold">{fmtInt(liveData.volume)}</span>
                       </div>
                     )}
                     {liveData.openInterest != null && (
                       <div className="flex items-center justify-between">
-                        <span className="text-xs text-[#141414]/50">Open Interest</span>
-                        <span className="font-mono text-xs font-bold">{liveData.openInterest.toLocaleString('pt-BR')}</span>
+                        <span className="text-xs text-tinta-2">Open Interest</span>
+                        <span className="text-xs font-semibold">{fmtInt(liveData.openInterest)}</span>
                       </div>
                     )}
                   </div>
@@ -1235,22 +1232,22 @@ function OptionDetailModal({
               </>
             ) : (
               <>
-                <p className="text-xs text-amber-700/60 leading-relaxed">
+                <p className="text-xs text-alerta-texto leading-relaxed">
                   {liveAviso ?? 'Yahoo Finance não possui dados ao vivo para este contrato. O COTAHIST B3 registra apenas o preço de fechamento.'}
                 </p>
                 <div className="flex items-center gap-3">
-                  <div className="flex-1 text-center bg-white rounded-lg p-2 border border-amber-200/40">
-                    <div className="text-[9px] text-amber-600/60 font-bold uppercase">Bid</div>
-                    <div className="font-mono text-sm text-amber-700/40">N/D</div>
+                  <div className="flex-1 text-center bg-white rounded-lg p-2 border border-linha">
+                    <div className="text-xs text-tinta-2 font-medium">Bid</div>
+                    <div className="text-sm text-tinta-2">{SEM_DADO}</div>
                   </div>
-                  <div className="flex-1 text-center bg-white rounded-lg p-2 border border-amber-200/40">
-                    <div className="text-[9px] text-amber-600/60 font-bold uppercase">Ask</div>
-                    <div className="font-mono text-sm text-amber-700/40">N/D</div>
+                  <div className="flex-1 text-center bg-white rounded-lg p-2 border border-linha">
+                    <div className="text-xs text-tinta-2 font-medium">Ask</div>
+                    <div className="text-sm text-tinta-2">{SEM_DADO}</div>
                   </div>
-                  <div className="flex-1 text-center bg-white rounded-lg p-2 border border-amber-200/40">
-                    <div className="text-[9px] text-amber-600/60 font-bold uppercase">Último</div>
-                    <div className={`font-mono text-sm font-bold ${opt.tipo === 'CALL' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      R$ {opt.preco?.toFixed(2) ?? '-'}
+                  <div className="flex-1 text-center bg-white rounded-lg p-2 border border-linha">
+                    <div className="text-xs text-tinta-2 font-medium">Último</div>
+                    <div className={`text-sm font-bold text-tinta`}>
+                      {fmtBRL(opt.preco)}
                     </div>
                   </div>
                 </div>
@@ -1258,10 +1255,10 @@ function OptionDetailModal({
             )}
           </div>
           {/* Análise IA */}
-          <div className="bg-gradient-to-br from-violet-50 to-indigo-50 rounded-xl p-4 border border-violet-200/60 space-y-3">
+          <div className="bg-modelo-claro rounded-md p-4 border border-modelo/30 space-y-3">
             <div className="flex items-center justify-between">
-              <div className="text-[9px] uppercase font-bold tracking-widest text-violet-700/70 flex items-center gap-1.5">
-                <span>✦</span> Análise IA
+              <div className="text-xs font-medium text-modelo flex items-center gap-1.5">
+                Análise por IA
               </div>
               {!aiAnalysis && !aiLoading && (
                 <button
@@ -1290,7 +1287,7 @@ function OptionDetailModal({
                       setAiLoading(false);
                     });
                   }}
-                  className="text-[10px] font-semibold text-violet-700 bg-white border border-violet-200 rounded-lg px-2.5 py-1 hover:bg-violet-50 transition-colors"
+                  className="text-xs font-semibold text-modelo bg-white border border-modelo/30 rounded-lg px-2.5 py-1 hover:bg-modelo-claro transition-colors"
                 >
                   Analisar
                 </button>
@@ -1298,59 +1295,59 @@ function OptionDetailModal({
               {aiAnalysis && (
                 <button
                   onClick={() => setAiAnalysis(null)}
-                  className="text-[10px] text-violet-500/60 hover:text-violet-700 transition-colors"
+                  className="text-xs text-modelo hover:underline"
                 >
                   Limpar
                 </button>
               )}
             </div>
             {!aiAnalysis && !aiLoading && (
-              <div className="rounded-lg bg-white/60 border border-violet-200/50 p-2.5 space-y-1.5">
-                <div className="text-[9px] uppercase font-bold tracking-widest text-violet-700/60">
+              <div className="rounded-md bg-white border border-modelo/30 p-2.5 space-y-1.5">
+                <div className="text-xs font-medium text-modelo">
                   Histórico da estratégia ({stockTicker})
                 </div>
                 <div className="flex items-center gap-3">
-                  <label className="flex items-center gap-1.5 text-[11px] text-[#141414]/60">
+                  <label className="flex items-center gap-1.5 text-xs text-tinta-2">
                     Vitórias
                     <input
                       type="number" min={0} value={wins}
                       onChange={(e) => saveHistory(Math.max(0, Math.floor(Number(e.target.value) || 0)), losses)}
-                      className="w-14 px-1.5 py-0.5 rounded border border-violet-200 bg-white text-xs font-mono text-emerald-700 focus:outline-none focus:ring-1 focus:ring-violet-300"
+                      className="w-14 px-1.5 py-0.5 rounded border border-modelo/30 bg-white text-xs text-tinta"
                     />
                   </label>
-                  <label className="flex items-center gap-1.5 text-[11px] text-[#141414]/60">
+                  <label className="flex items-center gap-1.5 text-xs text-tinta-2">
                     Derrotas
                     <input
                       type="number" min={0} value={losses}
                       onChange={(e) => saveHistory(wins, Math.max(0, Math.floor(Number(e.target.value) || 0)))}
-                      className="w-14 px-1.5 py-0.5 rounded border border-violet-200 bg-white text-xs font-mono text-rose-700 focus:outline-none focus:ring-1 focus:ring-violet-300"
+                      className="w-14 px-1.5 py-0.5 rounded border border-modelo/30 bg-white text-xs text-tinta"
                     />
                   </label>
                 </div>
-                <p className="text-[10px] text-violet-600/50 leading-snug">
+                <p className="text-xs text-modelo leading-snug">
                   {bayesian
-                    ? `Bayesian usará dados reais (${wins}W/${losses}L). Win rate MAP ${(bayesian.winRateMap * 100).toFixed(1)}%.`
+                    ? `Bayesian usará dados reais (${wins}W/${losses}L). Win rate MAP ${fmtProb(bayesian.winRateMap, 1)}.`
                     : 'Informe o histórico para a seção Bayesian usar dados reais; vazio = estimativa.'}
                 </p>
                 {bayesian?.sensitivity && (
-                  <div className="pt-1 border-t border-violet-200/40 space-y-1">
-                    <div className="text-[9px] uppercase font-bold tracking-widest text-violet-700/50">
+                  <div className="pt-1 border-t border-modelo/30 space-y-1">
+                    <div className="text-xs font-medium text-modelo">
                       P(acerto &gt; 50%) por correlação (ρ)
                     </div>
                     <div className="flex gap-1.5">
                       {bayesian.sensitivity.map((sc) => (
-                        <div key={sc.rho} className="flex-1 rounded bg-violet-50 border border-violet-200/50 px-1.5 py-1 text-center">
-                          <div className="text-[9px] text-violet-600/50">
-                            ρ={sc.rho.toFixed(1)}{sc.rho === 0 ? ' (indep.)' : ''}
+                        <div key={sc.rho} className="flex-1 rounded bg-modelo-claro border border-modelo/30 px-1.5 py-1 text-center">
+                          <div className="text-xs text-modelo">
+                            ρ = {fmtNum(sc.rho, 1)}{sc.rho === 0 ? ' (indep.)' : ''}
                           </div>
-                          <div className="text-[11px] font-mono font-bold text-violet-700">
-                            {(sc.probOver50 * 100).toFixed(0)}%
+                          <div className="text-xs font-medium text-modelo">
+                            {fmtProb(sc.probOver50)}
                           </div>
-                          <div className="text-[8px] text-violet-600/40">n_ef {sc.nEff.toFixed(1)}</div>
+                          <div className="text-xs text-modelo">n_ef {fmtNum(sc.nEff, 1)}</div>
                         </div>
                       ))}
                     </div>
-                    <p className="text-[9px] text-amber-700/70 leading-snug">
+                    <p className="text-xs text-tinta-2 leading-snug">
                       ⚠️ Assume trades independentes. Trades no mesmo ticker/regime são correlacionados (ρ&gt;0) → confiança real menor. Win rate ≠ edge: acerto alto não implica expectância positiva.
                     </p>
                   </div>
@@ -1358,13 +1355,13 @@ function OptionDetailModal({
               </div>
             )}
             {aiLoading && (
-              <div className="flex items-center gap-2 py-2 text-violet-600/60">
+              <div className="flex items-center gap-2 py-2 text-modelo">
                 <RefreshCw className="w-3 h-3 animate-spin" />
-                <span className="text-xs">Gerando análise...</span>
+                <span className="text-xs">Gerando análise…</span>
               </div>
             )}
             {aiError && (
-              <p className="text-xs text-rose-600/70">{aiError}</p>
+              <p className="text-xs text-baixa">{aiError}</p>
             )}
             {aiAnalysis && (
               <AiAnalysisCard
@@ -1376,14 +1373,14 @@ function OptionDetailModal({
               />
             )}
             {!aiAnalysis && !aiLoading && !aiError && (
-              <p className="text-xs text-violet-600/50">Clique em "Analisar" para gerar uma análise com IA desta opção.</p>
+              <p className="text-xs text-modelo">Clique em "Analisar" para gerar uma análise com IA desta opção.</p>
             )}
           </div>
         </div>
 
         {/* Footer */}
-        <div className="border-t border-[#141414]/5 p-4">
-          <p className="text-[9px] uppercase tracking-widest text-[#141414]/30 text-center">
+        <div className="border-t border-linha p-4">
+          <p className="text-xs text-tinta-2 text-center">
             Não representa recomendação de investimento
           </p>
         </div>
@@ -1395,14 +1392,11 @@ function OptionDetailModal({
 // ---------------------------------------------------------------------------
 // Camada quant (financial-analysis-framework)
 // ---------------------------------------------------------------------------
-const fmtData = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-const fmtNum = (v: number | null | undefined, d = 2) =>
-  v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 function QuantCard({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="bg-white border border-[#141414]/[0.07] rounded-xl px-4 py-4 flex flex-col gap-1.5">
-      <span className="text-[10px] font-bold uppercase tracking-widest text-[#5c5c5c]">{label}</span>
+    <div className="bg-white border border-tinta/[0.07] rounded-md px-4 py-4 flex flex-col gap-1.5">
+      <span className="text-xs font-medium text-tinta-2">{label}</span>
       {children}
     </div>
   );
@@ -1421,7 +1415,7 @@ function QuantStrip({
 }) {
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-xs text-[#5c5c5c]" role="status">
+      <div className="flex items-center gap-2 text-xs text-tinta-2" role="status">
         <RefreshCw className="w-3.5 h-3.5 animate-spin" />
         {quant?.preparando
           ? quant.motivo
@@ -1431,10 +1425,10 @@ function QuantStrip({
   }
   if (!quant) return null;
   if (!quant.disponivel) {
-    return <div className="text-xs text-[#5c5c5c]">Leitura quant indisponível: {quant.motivo}</div>;
+    return <div className="text-xs text-tinta-2">Leitura quant indisponível: {quant.motivo}</div>;
   }
   const v = quant.vencimentos?.[venc];
-  const vencBr = venc ? new Date(venc + 'T12:00:00Z').toLocaleDateString('pt-BR') : '';
+  const vencBr = venc ? fmtData(venc) : '';
   const vol = quant.vol;
   // Compara a implícita com a vol PREVISTA (se houver); senão, com a realizada 30d
   const gapRef =
@@ -1473,88 +1467,87 @@ function QuantStrip({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <BarChart3 className="w-4 h-4 text-blue-700" />
-        <h4 className="text-[10px] font-bold uppercase tracking-widest text-blue-700">
+        <BarChart3 className="w-4 h-4 text-modelo" />
+        <h4 className="text-xs font-medium text-modelo">
           <GuideTip label="Leitura quant do ativo · até o vencimento" title="Combinando os cards: matriz Regime × Volatilidade">
             <MatrizGuide ctx={guide} />
           </GuideTip>
         </h4>
-        <span className="text-[10px] font-mono text-[#5c5c5c] basis-full sm:basis-auto sm:ml-auto">
-          COTAHIST {quant.dataReferencia ? new Date(quant.dataReferencia + 'T12:00:00Z').toLocaleDateString('pt-BR') : ''} · Selic {fmtNum(quant.selic)}% · faf v{quant.faf}
+        <span className="text-xs text-tinta-2 basis-full sm:basis-auto sm:ml-auto">
+          COTAHIST {quant.dataReferencia ? fmtData(quant.dataReferencia) : ''} · Selic {fmtPct(quant.selic)} · faf v{quant.faf}
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <QuantCard label={<GuideTip label="Regime bayesiano" title="Regime bayesiano: como usar"><RegimeGuide ctx={guide} /></GuideTip>}>
           {quant.regime ? (
             <>
-              <span className={cn('text-2xl font-bold', quant.regime.rotulo === 'Alta' ? 'text-emerald-700' : 'text-rose-700')}>
+              <span className={cn('text-xl font-bold', quant.regime.rotulo === 'Alta' ? 'text-alta' : 'text-baixa')}>
                 {quant.regime.rotulo}
               </span>
-              <span className="font-mono text-xs text-[#3f3f3f]">
-                P(regime de {quant.regime.rotulo.toLowerCase()}) = {Math.round(quant.regime.prob * 100)}%
+              <span className="text-xs text-tinta">
+                P(regime de {quant.regime.rotulo.toLowerCase()}) = {fmtProb(quant.regime.prob)}
               </span>
-              <span className="text-[11px] text-[#5c5c5c]">Mistura gaussiana, 2 regimes, {quant.regime.pregoes} pregões</span>
+              <span className="text-xs text-tinta-2">Mistura gaussiana, 2 regimes, {quant.regime.pregoes} pregões</span>
             </>
           ) : (
-            <span className="text-sm text-[#5c5c5c]">Não calculado</span>
+            <span className="text-sm text-tinta-2">Não calculado</span>
           )}
         </QuantCard>
         <QuantCard label={<GuideTip label="Volatilidade" title="Volatilidade: comprar ou vender opções?"><VolGuide ctx={guide} /></GuideTip>}>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold">{v?.ivAtm != null ? `${fmtNum(v.ivAtm, 1)}%` : '—'}</span>
-            <span className="text-xs text-[#3f3f3f]">implícita ATM</span>
+            <span className="text-xl font-bold">{fmtPct(v?.ivAtm, 1)}</span>
+            <span className="text-xs text-tinta">implícita ATM</span>
           </div>
           {v?.volPrev != null && (
-            <span className="font-mono text-xs text-[#141414]" title="Previsão de volatilidade média até o vencimento; é a vol usada no preço justo e no Monte Carlo">
-              Prevista ({vol?.metodoPrev ?? 'GARCH'}): <strong className="whitespace-nowrap">{fmtNum(v.volPrev, 1)}%</strong>
+            <span className="text-xs text-tinta" title="Previsão de volatilidade média até o vencimento; é a vol usada no preço justo e no Monte Carlo">
+              Prevista ({vol?.metodoPrev ?? 'GARCH'}): <strong className="whitespace-nowrap">{fmtPct(v.volPrev, 1)}</strong>
             </span>
           )}
-          <span className="font-mono text-xs text-[#3f3f3f] flex flex-wrap gap-x-2">
+          <span className="text-xs text-tinta flex flex-wrap gap-x-2">
             <span>Realizada</span>
-            <span className="whitespace-nowrap">10d {fmtNum(vol?.rv10, 1)}%</span>
-            <span className="whitespace-nowrap">30d {fmtNum(vol?.rv30 ?? quant.rv30, 1)}%</span>
-            <span className="whitespace-nowrap">60d {fmtNum(vol?.rv60, 1)}%</span>
+            <span className="whitespace-nowrap">10d {fmtPct(vol?.rv10, 1)}</span>
+            <span className="whitespace-nowrap">30d {fmtPct(vol?.rv30 ?? quant.rv30, 1)}</span>
+            <span className="whitespace-nowrap">60d {fmtPct(vol?.rv60, 1)}</span>
           </span>
           {vol?.rvRobusta30 != null && (
-            <span className="font-mono text-xs text-[#3f3f3f]" title="Realizada de 30 dias com os retornos limitados a ±3 desvios robustos (MAD)">
-              Robusta 30d: {fmtNum(vol.rvRobusta30, 1)}%
+            <span className="text-xs text-tinta" title="Realizada de 30 dias com os retornos limitados a ±3 desvios robustos (MAD)">
+              Robusta 30d: {fmtPct(vol.rvRobusta30, 1)}
             </span>
           )}
           {vol?.evento && vol.maiorMov && (
-            <span className="text-[11px] font-semibold text-amber-800">
-              Realizada 30d inflada por evento: {fmtData(vol.maiorMov.data)} {vol.maiorMov.pct > 0 ? '+' : ''}
-              {fmtNum(vol.maiorMov.pct, 1)}%
+            <span className="text-xs font-semibold text-tinta">
+              Realizada 30d inflada por evento: {fmtData(vol.maiorMov.data, true)} {fmtVar(vol.maiorMov.pct, 1)}
             </span>
           )}
           {gapRef != null && (
-            <span className="text-[11px] font-semibold text-[#3f3f3f]">
+            <span className="text-xs font-semibold text-tinta">
               Implícita {fmtNum(Math.abs(gapRef.gap), 1)} p.p. {gapRef.gap < 0 ? 'abaixo' : 'acima'} da {gapRef.base}
             </span>
           )}
         </QuantCard>
         <QuantCard label={<GuideTip label={`Monte Carlo · ${v?.pregoes ?? '—'} pregões`} title="Monte Carlo: como usar" align="right"><MonteCarloGuide ctx={guide} /></GuideTip>}>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold">{v?.probAlta != null ? `${v.probAlta}%` : '—'}</span>
-            <span className="text-xs text-[#3f3f3f]">P(alta) até {vencBr}</span>
+            <span className="text-xl font-bold">{fmtPct(v?.probAlta, 0)}</span>
+            <span className="text-xs text-tinta">P(alta) até {vencBr}</span>
           </div>
-          <span className="font-mono text-xs text-[#3f3f3f]">
-            Faixa 90%: R$ {fmtNum(v?.p5)} – R$ {fmtNum(v?.p95)}
+          <span className="text-xs text-tinta">
+            Faixa de 90%: {fmtBRL(v?.p5)} a {fmtBRL(v?.p95)}
           </span>
-          <span className="text-[11px] text-[#5c5c5c]">
-            {(quant.simulacoes ?? 0).toLocaleString('pt-BR')} trajetórias, deriva bayesiana
-            {v?.volPrev != null ? `, vol prevista ${fmtNum(v.volPrev, 1)}%` : ''}
+          <span className="text-xs text-tinta-2">
+            {fmtInt(quant.simulacoes ?? 0)} trajetórias, deriva bayesiana
+            {v?.volPrev != null ? `, vol prevista ${fmtPct(v.volPrev, 1)}` : ''}
           </span>
         </QuantCard>
         <QuantCard label={<GuideTip label="Faixa de preço até o vencimento" title="Faixa de preço: strikes, stops e alvos" align="right"><FaixaGuide ctx={guide} /></GuideTip>}>
-          <div className="relative h-2.5 bg-[#eef2f7] rounded-full mt-3">
-            <div className="absolute inset-y-0 left-[5%] right-[5%] bg-blue-200 rounded-full" />
+          <div className="relative h-2.5 bg-fundo rounded-full mt-3">
+            <div className="absolute inset-y-0 left-[5%] right-[5%] bg-modelo/40 rounded-full" />
             {spotPos != null && (
-              <div className="absolute -top-1 w-0.5 h-[18px] bg-[#141414]" style={{ left: `${5 + spotPos * 0.9}%` }} />
+              <div className="absolute -top-1 w-0.5 h-[18px] bg-tinta" style={{ left: `${5 + spotPos * 0.9}%` }} />
             )}
           </div>
-          <div className="flex justify-between font-mono text-[11px] text-[#3f3f3f]">
+          <div className="flex justify-between text-xs text-tinta">
             <span>{fmtNum(v?.p5)}</span>
-            <span className="font-bold text-[#141414]">spot {fmtNum(spot)}</span>
+            <span className="font-bold text-tinta">spot {fmtNum(spot)}</span>
             <span>{fmtNum(v?.p95)}</span>
           </div>
         </QuantCard>
@@ -1564,10 +1557,10 @@ function QuantStrip({
 }
 
 function QuantHeaderCells({ ctx }: { ctx: ColCtx }) {
-  const th = 'px-3 py-2 font-bold text-blue-700 text-right bg-blue-50/60 whitespace-nowrap';
+  const th = 'px-3 py-2 font-bold text-modelo text-right bg-modelo-claro whitespace-nowrap';
   return (
     <>
-      <th className={cn(th, 'border-l border-blue-100')}>
+      <th className={cn(th, 'border-l border-modelo/20')}>
         <GuideTip label="VI" title="VI: volatilidade implícita da série"><ColVIGuide ctx={ctx} /></GuideTip>
       </th>
       <th className={th}>
@@ -1587,35 +1580,34 @@ function QuantHeaderCells({ ctx }: { ctx: ColCtx }) {
 }
 
 function QuantCells({ q, loading }: { q: QuantSerie | undefined; loading: boolean }) {
-  const td = 'px-3 py-2 font-mono text-right bg-blue-50/30 whitespace-nowrap';
+  const td = 'px-3 py-2 text-right bg-modelo-claro whitespace-nowrap';
   if (!q) {
     const empty = loading ? '…' : '—';
     return (
       <>
-        <td className={cn(td, 'border-l border-blue-100 text-[#5c5c5c]')}>{empty}</td>
-        <td className={cn(td, 'text-[#5c5c5c]')}>{empty}</td>
-        <td className={cn(td, 'text-[#5c5c5c]')}>{empty}</td>
-        <td className={cn(td, 'text-[#5c5c5c]')}>{empty}</td>
-        <td className={cn(td, 'text-[#5c5c5c]')}>{empty}</td>
+        <td className={cn(td, 'border-l border-modelo/20 text-tinta-2')}>{empty}</td>
+        <td className={cn(td, 'text-tinta-2')}>{empty}</td>
+        <td className={cn(td, 'text-tinta-2')}>{empty}</td>
+        <td className={cn(td, 'text-tinta-2')}>{empty}</td>
+        <td className={cn(td, 'text-tinta-2')}>{empty}</td>
       </>
     );
   }
   const below = q.edgePct != null && q.edgePct < 0;
   return (
     <>
-      <td className={cn(td, 'border-l border-blue-100')}>{q.iv != null ? `${fmtNum(q.iv, 1)}%` : '—'}</td>
-      <td className={td}>{q.delta != null ? `${q.delta >= 0 ? '+' : ''}${q.delta.toFixed(2)}` : '—'}</td>
-      <td className={td}>{q.justo != null ? `R$ ${q.justo.toFixed(2)}` : '—'}</td>
+      <td className={cn(td, 'border-l border-modelo/20')}>{fmtPct(q.iv, 1)}</td>
+      <td className={td}>{fmtNum(q.delta, 2, true)}</td>
+      <td className={td}>{fmtBRL(q.justo)}</td>
       <td className={td}>
         {q.edgePct != null ? (
           <span
             className={cn(
-              'text-[11px] font-bold px-1.5 py-0.5 rounded-md',
-              below ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+              'text-xs font-bold px-1.5 py-0.5 rounded-md',
+              below ? 'bg-alta-claro text-alta' : 'bg-baixa-claro text-baixa'
             )}
           >
-            {below ? '' : '+'}
-            {q.edgePct}% {below ? 'abaixo' : 'acima'}
+            {fmtVar(q.edgePct, 0)} {below ? 'abaixo' : 'acima'}
           </span>
         ) : (
           '—'
@@ -1623,10 +1615,10 @@ function QuantCells({ q, loading }: { q: QuantSerie | undefined; loading: boolea
       </td>
       <td className={td}>
         <div className="flex items-center justify-end gap-2">
-          <div className="w-10 h-1.5 bg-[#e7ecf3] rounded-full overflow-hidden">
-            <div className="h-full bg-blue-600 rounded-full" style={{ width: `${q.pExerc ?? 0}%` }} />
+          <div className="w-10 h-1.5 bg-fundo rounded-full overflow-hidden">
+            <div className="h-full bg-modelo rounded-full" style={{ width: `${q.pExerc ?? 0}%` }} />
           </div>
-          <span className="min-w-[32px]">{q.pExerc != null ? `${q.pExerc}%` : '—'}</span>
+          <span className="min-w-[32px]">{fmtPct(q.pExerc, 0)}</span>
         </div>
       </td>
     </>
@@ -1779,10 +1771,10 @@ function ExpandedOptionsRow({
   const liveFor = (opt: OptionData) => liveMap.get(`${opt.tipo}|${opt.vencimento}|${opt.strike?.toFixed(2)}`);
   // Prioridade: oferta de fechamento do COTAHIST (rb3) > yfinance ao vivo
   const fmtLive = (v: number | null | undefined) =>
-    v != null && v > 0 ? `R$ ${v.toFixed(2)}` : liveLoading ? '…' : '—';
+    v != null && v > 0 ? fmtBRL(v) : liveLoading ? '…' : SEM_DADO;
 
   return (
-    <tr className="bg-[#FBFBFA]">
+    <tr className="bg-fundo">
       <td colSpan={11} className="p-0">
         <div
           ref={panelRef}
@@ -1790,30 +1782,30 @@ function ExpandedOptionsRow({
           style={panelWidth ? { width: panelWidth } : undefined}
         >
         {isLoading ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-[#141414]/40">
+          <div className="flex items-center justify-center gap-2 py-8 text-tinta-2">
             <RefreshCw className="w-4 h-4 animate-spin" />
-            <span className="text-xs">Carregando opções para {ticker}...</span>
+            <span className="text-xs">Carregando opções de {ticker}…</span>
           </div>
         ) : (
           <div className="space-y-6">
             {vencimentos.length > 0 ? (
               <div className="flex items-center gap-4">
-                <label className="text-[10px] uppercase font-bold text-[#141414]/40 tracking-widest">
-                  Data de Vencimento:
+                <label className="text-xs font-medium text-tinta-2">
+                  Vencimento
                 </label>
                 <div className="relative">
                   <select
-                    className="appearance-none bg-white border border-[#141414]/10 rounded-lg pl-3 pr-8 py-1.5 text-sm font-bold text-[#141414] focus:outline-none focus:ring-2 focus:ring-[#141414]/20 cursor-pointer shadow-sm"
+                    className="appearance-none bg-white border border-linha rounded-lg pl-3 pr-8 py-1.5 text-sm font-bold text-tinta cursor-pointer"
                     value={selectedVenc}
                     onChange={(e) => setSelectedVenc(e.target.value)}
                   >
                     {vencimentos.map((v) => (
                       <option key={v} value={v}>
-                        {new Date(v + 'T12:00:00Z').toLocaleDateString('pt-BR')}
+                        {fmtData(v)}
                       </option>
                     ))}
                   </select>
-                  <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-[#141414]/40">
+                  <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-tinta-2">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path>
                     </svg>
@@ -1837,8 +1829,8 @@ function ExpandedOptionsRow({
                     className={cn(
                       'inline-flex items-center gap-2 min-h-[40px] px-4 rounded-full text-xs font-bold border transition-colors',
                       soLiquidas
-                        ? 'bg-[#141414] text-white border-[#141414] hover:bg-[#141414]/85'
-                        : 'bg-white text-[#141414]/70 border-[#141414]/15 hover:bg-[#F5F5F4]'
+                        ? 'bg-tinta text-white border-tinta hover:bg-tinta/85'
+                        : 'bg-white text-tinta border-linha hover:bg-fundo'
                     )}
                   >
                     <Filter className="w-3.5 h-3.5" />
@@ -1853,8 +1845,8 @@ function ExpandedOptionsRow({
                   className={cn(
                     'inline-flex items-center gap-2 min-h-[40px] px-4 rounded-full text-xs font-bold border transition-colors',
                     showQuant
-                      ? 'bg-blue-700 text-white border-blue-700 hover:bg-blue-800'
-                      : 'bg-white text-blue-700 border-blue-300 hover:bg-blue-50'
+                      ? 'bg-modelo text-white border-modelo hover:bg-modelo'
+                      : 'bg-white text-modelo border-modelo/30 hover:bg-modelo-claro'
                   )}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1869,28 +1861,28 @@ function ExpandedOptionsRow({
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <TrendingUp className="w-4 h-4 text-emerald-500" />
-                    <h4 className="text-[10px] font-bold uppercase tracking-widest text-emerald-600">
-                      Opções CALL (Compra)
+                    <TrendingUp className="w-4 h-4 text-tinta-2" />
+                    <h4 className="text-xs font-semibold text-tinta">
+                      CALL (direito de compra)
                     </h4>
                   </div>
                   {selectedVenc && (
-                    <span className="text-[10px] font-mono text-[#141414]/40 uppercase">
-                      Venc: {new Date(selectedVenc + 'T12:00:00Z').toLocaleDateString('pt-BR')}
+                    <span className="text-xs text-tinta-2">
+                      Vencimento {fmtData(selectedVenc)}
                     </span>
                   )}
                 </div>
-                <div className="bg-white rounded-xl border border-[#141414]/5 overflow-x-auto">
+                <div className="bg-white rounded-md border border-linha overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#F5F5F4]/50 border-b border-[#141414]/5">
+                    <thead className="bg-fundo border-b border-linha">
                       <tr>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40 whitespace-nowrap">Símbolo</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2 whitespace-nowrap">Símbolo</th>
                         <th className="px-4 py-2 w-20 text-center"></th>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40">Strike</th>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Melhor oferta de venda (ask) no fechamento do último pregão: quanto você paga para comprar">Compra</th>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Melhor oferta de compra (bid) no fechamento do último pregão: quanto você recebe ao vender">Venda</th>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Último negócio">Último</th>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40 whitespace-nowrap" title="Negócios e volume médios nos últimos pregões, e spread das ofertas no fechamento">Liquidez</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2">Strike</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de venda (ask) no fechamento do último pregão: quanto você paga para comprar">Compra</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de compra (bid) no fechamento do último pregão: quanto você recebe ao vender">Venda</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Último negócio">Último</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2 whitespace-nowrap" title="Negócios e volume médios nos últimos pregões, e spread das ofertas no fechamento">Liquidez</th>
                         {quantOn && <QuantHeaderCells ctx={colCtx} />}
                       </tr>
                     </thead>
@@ -1900,22 +1892,22 @@ function ExpandedOptionsRow({
                         return (
                           <tr
                             key={opt.ticker}
-                            className="border-b border-[#141414]/5 last:border-0 hover:bg-[#F5F5F4]/50 transition-colors cursor-pointer"
+                            className="border-b border-linha last:border-0 hover:bg-fundo transition-colors cursor-pointer"
                             onClick={() => setSelectedOption(opt)}
                           >
-                            <td className="px-4 py-2 font-mono font-bold whitespace-nowrap hover:text-emerald-600 transition-colors">{opt.ticker}</td>
+                            <td className="px-4 py-2 font-mono font-semibold whitespace-nowrap">{opt.ticker}</td>
                             <td className="px-4 py-2 w-20 text-center">
                               <MoneynessBadge moneyness={moneyness} />
                             </td>
-                            <td className="px-4 py-2 font-mono text-[#141414]/60 whitespace-nowrap">R$ {opt.strike?.toFixed(2)}</td>
-                            <td className="px-4 py-2 font-mono text-right text-[#141414]/80 whitespace-nowrap">
+                            <td className="px-4 py-2 text-tinta-2 whitespace-nowrap">{fmtBRL(opt.strike)}</td>
+                            <td className="px-4 py-2 text-right text-tinta whitespace-nowrap">
                               {fmtLive(opt.ask ?? liveFor(opt)?.ask)}
                             </td>
-                            <td className="px-4 py-2 font-mono text-right text-[#141414]/80 whitespace-nowrap">
+                            <td className="px-4 py-2 text-right text-tinta whitespace-nowrap">
                               {fmtLive(opt.bid ?? liveFor(opt)?.bid)}
                             </td>
-                            <td className="px-4 py-2 font-mono text-right text-emerald-600 font-bold whitespace-nowrap">
-                              R$ {opt.preco?.toFixed(2)}
+                            <td className="px-4 py-2 text-right text-tinta font-semibold whitespace-nowrap">
+                              {fmtBRL(opt.preco)}
                             </td>
                             <td className="px-4 py-2 whitespace-nowrap"><LiqBadge liq={liqMap.get(opt.ticker) ?? null} /></td>
                             {quantOn && <QuantCells q={quantFor(opt)} loading={quantLoading} />}
@@ -1923,11 +1915,11 @@ function ExpandedOptionsRow({
                         );
                       })}
                       {calls.length > 0 && ocultasCall > 0 && (
-                        <tr><td colSpan={quantOn ? 12 : 7} className="px-4 py-2 text-center text-[10px] text-[#141414]/40">{ocultasCall} série{ocultasCall > 1 ? 's' : ''} de baixa liquidez oculta{ocultasCall > 1 ? 's' : ''}</td></tr>
+                        <tr><td colSpan={quantOn ? 12 : 7} className="px-4 py-2 text-center text-xs text-tinta-2">{ocultasCall} série{ocultasCall > 1 ? 's' : ''} de baixa liquidez oculta{ocultasCall > 1 ? 's' : ''}</td></tr>
                       )}
                       {calls.length === 0 && (
                         <tr>
-                          <td colSpan={quantOn ? 12 : 7} className="px-4 py-4 text-center text-[#141414]/30">
+                          <td colSpan={quantOn ? 12 : 7} className="px-4 py-4 text-center text-tinta-2">
                             {ocultasCall > 0 ? `Nenhuma CALL líquida (${ocultasCall} oculta${ocultasCall > 1 ? 's' : ''} pelo filtro)` : 'Nenhuma CALL disponível'}
                           </td>
                         </tr>
@@ -1941,28 +1933,28 @@ function ExpandedOptionsRow({
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <TrendingDown className="w-4 h-4 text-rose-500" />
-                    <h4 className="text-[10px] font-bold uppercase tracking-widest text-rose-600">
-                      Opções PUT (Venda)
+                    <TrendingDown className="w-4 h-4 text-tinta-2" />
+                    <h4 className="text-xs font-semibold text-tinta">
+                      PUT (direito de venda)
                     </h4>
                   </div>
                   {selectedVenc && (
-                    <span className="text-[10px] font-mono text-[#141414]/40 uppercase">
-                      Venc: {new Date(selectedVenc + 'T12:00:00Z').toLocaleDateString('pt-BR')}
+                    <span className="text-xs text-tinta-2">
+                      Vencimento {fmtData(selectedVenc)}
                     </span>
                   )}
                 </div>
-                <div className="bg-white rounded-xl border border-[#141414]/5 overflow-x-auto">
+                <div className="bg-white rounded-md border border-linha overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#F5F5F4]/50 border-b border-[#141414]/5">
+                    <thead className="bg-fundo border-b border-linha">
                       <tr>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40 whitespace-nowrap">Símbolo</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2 whitespace-nowrap">Símbolo</th>
                         <th className="px-4 py-2 w-20 text-center"></th>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40">Strike</th>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Melhor oferta de venda (ask) no fechamento do último pregão: quanto você paga para comprar">Compra</th>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Melhor oferta de compra (bid) no fechamento do último pregão: quanto você recebe ao vender">Venda</th>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40 text-right whitespace-nowrap" title="Último negócio">Último</th>
-                        <th className="px-4 py-2 font-bold text-[#141414]/40 whitespace-nowrap" title="Negócios e volume médios nos últimos pregões, e spread das ofertas no fechamento">Liquidez</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2">Strike</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de venda (ask) no fechamento do último pregão: quanto você paga para comprar">Compra</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de compra (bid) no fechamento do último pregão: quanto você recebe ao vender">Venda</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Último negócio">Último</th>
+                        <th className="px-4 py-2 font-bold text-tinta-2 whitespace-nowrap" title="Negócios e volume médios nos últimos pregões, e spread das ofertas no fechamento">Liquidez</th>
                         {quantOn && <QuantHeaderCells ctx={colCtx} />}
                       </tr>
                     </thead>
@@ -1970,20 +1962,20 @@ function ExpandedOptionsRow({
                       {puts.map((opt) => {
                         const moneyness = getMoneyness(opt.strike, currentPrice, 'PUT');
                         return (
-                          <tr key={opt.ticker} className="border-b border-[#141414]/5 last:border-0 hover:bg-[#F5F5F4]/50 transition-colors cursor-pointer" onClick={() => setSelectedOption(opt)}>
-                            <td className="px-4 py-2 font-mono font-bold whitespace-nowrap hover:text-rose-600 transition-colors">{opt.ticker}</td>
+                          <tr key={opt.ticker} className="border-b border-linha last:border-0 hover:bg-fundo transition-colors cursor-pointer" onClick={() => setSelectedOption(opt)}>
+                            <td className="px-4 py-2 font-mono font-semibold whitespace-nowrap">{opt.ticker}</td>
                             <td className="px-4 py-2 w-20 text-center">
                               <MoneynessBadge moneyness={moneyness} />
                             </td>
-                            <td className="px-4 py-2 font-mono text-[#141414]/60 whitespace-nowrap">R$ {opt.strike?.toFixed(2)}</td>
-                            <td className="px-4 py-2 font-mono text-right text-[#141414]/80 whitespace-nowrap">
+                            <td className="px-4 py-2 text-tinta-2 whitespace-nowrap">{fmtBRL(opt.strike)}</td>
+                            <td className="px-4 py-2 text-right text-tinta whitespace-nowrap">
                               {fmtLive(opt.ask ?? liveFor(opt)?.ask)}
                             </td>
-                            <td className="px-4 py-2 font-mono text-right text-[#141414]/80 whitespace-nowrap">
+                            <td className="px-4 py-2 text-right text-tinta whitespace-nowrap">
                               {fmtLive(opt.bid ?? liveFor(opt)?.bid)}
                             </td>
-                            <td className="px-4 py-2 font-mono text-right text-rose-600 font-bold whitespace-nowrap">
-                              R$ {opt.preco?.toFixed(2)}
+                            <td className="px-4 py-2 text-right text-tinta font-semibold whitespace-nowrap">
+                              {fmtBRL(opt.preco)}
                             </td>
                             <td className="px-4 py-2 whitespace-nowrap"><LiqBadge liq={liqMap.get(opt.ticker) ?? null} /></td>
                             {quantOn && <QuantCells q={quantFor(opt)} loading={quantLoading} />}
@@ -1991,11 +1983,11 @@ function ExpandedOptionsRow({
                         );
                       })}
                       {puts.length > 0 && ocultasPut > 0 && (
-                        <tr><td colSpan={quantOn ? 12 : 7} className="px-4 py-2 text-center text-[10px] text-[#141414]/40">{ocultasPut} série{ocultasPut > 1 ? 's' : ''} de baixa liquidez oculta{ocultasPut > 1 ? 's' : ''}</td></tr>
+                        <tr><td colSpan={quantOn ? 12 : 7} className="px-4 py-2 text-center text-xs text-tinta-2">{ocultasPut} série{ocultasPut > 1 ? 's' : ''} de baixa liquidez oculta{ocultasPut > 1 ? 's' : ''}</td></tr>
                       )}
                       {puts.length === 0 && (
                         <tr>
-                          <td colSpan={quantOn ? 12 : 7} className="px-4 py-4 text-center text-[#141414]/30">
+                          <td colSpan={quantOn ? 12 : 7} className="px-4 py-4 text-center text-tinta-2">
                             {ocultasPut > 0 ? `Nenhuma PUT líquida (${ocultasPut} oculta${ocultasPut > 1 ? 's' : ''} pelo filtro)` : 'Nenhuma PUT disponível'}
                           </td>
                         </tr>
@@ -2029,19 +2021,25 @@ function ExpandedOptionsRow({
 // ---------------------------------------------------------------------------
 // Liquidez das opções (COTAHIST): selo, resumo do ativo e detalhe da série
 // ---------------------------------------------------------------------------
-const LIQ_STYLE: Record<NivelLiquidez, { chip: string; dot: string }> = {
-  alta: { chip: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
-  media: { chip: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
-  baixa: { chip: 'bg-rose-50 text-rose-700 border-rose-200', dot: 'bg-rose-500' },
-  sem: { chip: 'bg-[#F5F5F4] text-[#141414]/50 border-[#141414]/10', dot: 'bg-[#141414]/30' },
-};
+// Liquidez não é variação: medidor neutro de 3 pontos em vez de verde/âmbar/vermelho
+const LIQ_PONTOS: Record<NivelLiquidez, number> = { alta: 3, media: 2, baixa: 1, sem: 0 };
 
-const pctLiq = (x: number | null) => (x == null ? '—' : `${(x * 100).toFixed(x < 0.1 ? 1 : 0).replace('.', ',')}%`);
-const negTxt = (x: number) => (x >= 10 ? Math.round(x).toLocaleString('pt-BR') : x.toFixed(1).replace('.', ','));
+function LiqMedidor({ nivel }: { nivel: NivelLiquidez }) {
+  const n = LIQ_PONTOS[nivel];
+  return (
+    <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <span key={i} className={cn('w-1.5 h-1.5 rounded-full', i < n ? 'bg-tinta' : 'border border-tinta-2')} />
+      ))}
+    </span>
+  );
+}
+
+const pctLiq = (x: number | null) => fmtProb(x, x != null && x < 0.1 ? 1 : 0);
+const negTxt = (x: number) => (x >= 10 ? fmtInt(x) : fmtNum(x, 1));
 
 function LiqBadge({ liq }: { liq: LiquidezSerie | null }) {
-  if (!liq) return <span className="text-[#141414]/30">—</span>;
-  const st = LIQ_STYLE[liq.nivel];
+  if (!liq) return <span className="text-tinta-2">—</span>;
   const titulo = [
     `${negTxt(liq.negociosDia)} negócios/pregão`,
     `${brlCompacto(liq.volumeDia)}/pregão`,
@@ -2049,79 +2047,77 @@ function LiqBadge({ liq }: { liq: LiquidezSerie | null }) {
     liq.spread != null ? `spread no fechamento ${pctLiq(liq.spread)}${liq.umTick ? ' (1 centavo)' : ''}` : 'sem oferta dos dois lados no fechamento',
   ].join(' · ');
   return (
-    <span title={titulo} className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold', st.chip)}>
-      <span className={cn('w-1.5 h-1.5 rounded-full', st.dot)} />
+    <span title={titulo} className="inline-flex items-center gap-1.5 text-xs font-medium text-tinta">
+      <LiqMedidor nivel={liq.nivel} />
       {NIVEL_LABEL[liq.nivel]}
     </span>
   );
 }
 
 function LiquidezResumo({ liq }: { liq: LiquidezAtivo }) {
-  const st = LIQ_STYLE[liq.nivel];
   const liquidas = liq.porNivel.alta + liq.porNivel.media;
   return (
-    <div className="bg-white rounded-xl border border-[#141414]/5 px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+    <div className="bg-white rounded-md border border-linha px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2">
       <div className="flex items-center gap-2">
-        <Droplets className="w-4 h-4 text-[#141414]/40" />
-        <span className="text-[10px] uppercase font-bold tracking-widest text-[#141414]/40">Liquidez das opções</span>
-        <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-bold', st.chip)}>
-          <span className={cn('w-1.5 h-1.5 rounded-full', st.dot)} />
+        <Droplets className="w-4 h-4 text-tinta-2" />
+        <span className="text-xs font-medium text-tinta-2">Liquidez das opções</span>
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-tinta">
+          <LiqMedidor nivel={liq.nivel} />
           {NIVEL_LABEL[liq.nivel]}
         </span>
       </div>
-      <span className="text-xs text-[#141414]/70">
-        <span className="font-mono font-bold text-[#141414]">{liquidas}</span> de {liq.series} séries com liquidez alta ou média
+      <span className="text-xs text-tinta">
+        <span className="font-bold text-tinta">{liquidas}</span> de {liq.series} séries com liquidez alta ou média
       </span>
-      <span className="text-xs text-[#141414]/70">
-        <span className="font-mono font-bold text-[#141414]">{brlCompacto(liq.volumeDia)}</span>/pregão
+      <span className="text-xs text-tinta">
+        <span className="font-bold text-tinta">{brlCompacto(liq.volumeDia)}</span>/pregão
       </span>
-      <span className="text-xs text-[#141414]/70">
-        <span className="font-mono font-bold text-[#141414]">{negTxt(liq.negociosDia)}</span> negócios/pregão
+      <span className="text-xs text-tinta">
+        <span className="font-bold text-tinta">{negTxt(liq.negociosDia)}</span> negócios/pregão
       </span>
-      <span className="text-[10px] text-[#141414]/40 ml-auto">média de {liq.diasJanela} pregão{liq.diasJanela > 1 ? 's' : ''} · B3</span>
+      <span className="text-xs text-tinta-2 ml-auto">média de {liq.diasJanela} pregão{liq.diasJanela > 1 ? 's' : ''} · B3</span>
     </div>
   );
 }
 
 function LiquidezDetalhe({ liq }: { liq: LiquidezSerie }) {
-  const st = LIQ_STYLE[liq.nivel];
   const spreadAlto = liq.spread != null && !liq.umTick && liq.spread > LIQ.spreadAlerta;
   return (
-    <div className="bg-[#FBFBFA] rounded-xl p-4 border border-[#141414]/5 space-y-3">
+    <div className="bg-fundo rounded-md p-4 border border-linha space-y-3">
       <div className="flex items-center justify-between">
-        <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest flex items-center gap-1">
+        <div className="text-xs font-medium text-tinta-2 flex items-center gap-1">
           <Droplets className="w-3 h-3" /> Liquidez
         </div>
-        <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold', st.chip)}>
-          <span className={cn('w-1.5 h-1.5 rounded-full', st.dot)} />
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-tinta">
+          <LiqMedidor nivel={liq.nivel} />
           {NIVEL_LABEL[liq.nivel]}
         </span>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <div className="bg-white rounded-lg p-2.5 border border-[#141414]/5">
-          <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest">Negócios/pregão</div>
-          <div className="font-mono font-bold text-sm mt-0.5">{negTxt(liq.negociosDia)}</div>
-          <div className="text-[10px] text-[#141414]/40">em {liq.diasComNegocio} de {liq.diasJanela} pregões</div>
+        <div className="bg-white rounded-lg p-2.5 border border-linha">
+          <div className="text-xs font-medium text-tinta-2">Negócios/pregão</div>
+          <div className="font-bold text-sm mt-0.5">{negTxt(liq.negociosDia)}</div>
+          <div className="text-xs text-tinta-2">em {liq.diasComNegocio} de {liq.diasJanela} pregões</div>
         </div>
-        <div className="bg-white rounded-lg p-2.5 border border-[#141414]/5">
-          <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest">Volume/pregão</div>
-          <div className="font-mono font-bold text-sm mt-0.5">{brlCompacto(liq.volumeDia)}</div>
+        <div className="bg-white rounded-lg p-2.5 border border-linha">
+          <div className="text-xs font-medium text-tinta-2">Volume/pregão</div>
+          <div className="font-bold text-sm mt-0.5">{brlCompacto(liq.volumeDia)}</div>
         </div>
-        <div className="bg-white rounded-lg p-2.5 border border-[#141414]/5">
-          <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest">Spread</div>
-          <div className={cn('font-mono font-bold text-sm mt-0.5', spreadAlto && 'text-rose-600')}>
+        <div className="bg-white rounded-lg p-2.5 border border-linha">
+          <div className="text-xs font-medium text-tinta-2">Spread</div>
+          <div className={cn('font-bold text-sm mt-0.5', spreadAlto && 'text-baixa')}>
             {pctLiq(liq.spread)}{liq.umTick ? ' · 1 centavo' : ''}
           </div>
-          <div className="text-[10px] text-[#141414]/40">ofertas no fechamento</div>
+          <div className="text-xs text-tinta-2">ofertas no fechamento</div>
         </div>
-        <div className="bg-white rounded-lg p-2.5 border border-[#141414]/5">
-          <div className="text-[9px] uppercase font-bold text-[#141414]/40 tracking-widest">Custo de ida e volta</div>
-          <div className={cn('font-mono font-bold text-sm mt-0.5', spreadAlto && 'text-rose-600')}>{pctLiq(liq.custoIdaVolta)}</div>
-          <div className="text-[10px] text-[#141414]/40">comprar e vender na hora</div>
+        <div className="bg-white rounded-lg p-2.5 border border-linha">
+          <div className="text-xs font-medium text-tinta-2">Custo de ida e volta</div>
+          <div className={cn('font-bold text-sm mt-0.5', spreadAlto && 'text-baixa')}>{pctLiq(liq.custoIdaVolta)}</div>
+          <div className="text-xs text-tinta-2">comprar e vender na hora</div>
         </div>
       </div>
       {(spreadAlto || liq.nivel === 'baixa' || liq.nivel === 'sem') && (
-        <div className="flex gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800">
+        <div className="flex gap-2 rounded-md bg-fundo border border-linha px-3 py-2 text-xs text-tinta">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
           <span>
             {liq.nivel === 'baixa' || liq.nivel === 'sem'
