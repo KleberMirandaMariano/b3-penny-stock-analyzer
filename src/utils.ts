@@ -125,9 +125,10 @@ export function fmtData(iso: string | null | undefined, curta = false): string {
     : { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 }
 
+// Remove TODOS os pontos de milhar ("90.473.100" → 90473100); antes só o primeiro saía
 export function parseCurrency(val: string): number {
   if (!val) return 0;
-  return parseFloat(val.replace('R$', '').replace('.', '').replace(',', '.').trim());
+  return parseFloat(val.replace('R$', '').replace(/\./g, '').replace(',', '.').trim());
 }
 
 export function parsePercentage(val: string): number | null {
@@ -137,5 +138,5 @@ export function parsePercentage(val: string): number | null {
 
 export function parseNumber(val: string): number | null {
   if (!val || val === '') return null;
-  return parseFloat(val.replace('.', '').replace(',', '.').trim());
+  return parseFloat(val.replace(/\./g, '').replace(',', '.').trim());
 }
