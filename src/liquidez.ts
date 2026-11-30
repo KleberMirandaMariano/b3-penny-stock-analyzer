@@ -1,7 +1,7 @@
 // Liquidez das opções a partir do COTAHIST da B3: negócios e volume nos
 // últimos pregões (até 5) e spread das ofertas no fechamento.
 // Regras puras, testadas em liquidez.test.ts.
-import type { OptionData } from './utils';
+import { fmtBRLCompacto, type OptionData } from './utils';
 
 export type NivelLiquidez = 'alta' | 'media' | 'baixa' | 'sem';
 
@@ -95,7 +95,5 @@ export function liquidezAtivo(opts: OptionData[]): LiquidezAtivo | null {
 
 /** R$ compacto: 1.234 → "R$ 1,2 mil"; 2.500.000 → "R$ 2,5 mi". */
 export function brlCompacto(v: number): string {
-  if (v >= 1e6) return `R$ ${(v / 1e6).toFixed(1).replace('.', ',')} mi`;
-  if (v >= 1e3) return `R$ ${(v / 1e3).toFixed(1).replace('.', ',')} mil`;
-  return `R$ ${v.toFixed(0)}`;
+  return fmtBRLCompacto(v);
 }

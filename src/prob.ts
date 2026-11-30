@@ -1,5 +1,6 @@
 // Regras de leitura da probabilidade de alta (puras, testadas em prob.test.ts).
 import type { ProbValidacao } from './services/probService';
+import { fmtBRL, fmtProb } from './utils';
 
 export const NEUTRO: [number, number] = [0.45, 0.55];
 
@@ -12,7 +13,7 @@ export interface Sinal {
   aviso: string | null;
 }
 
-const pctTxt = (x: number) => `${Math.round(x * 100)}%`;
+const pctTxt = (x: number) => fmtProb(x);
 
 /**
  * Classifica a probabilidade em alta / baixa / neutro e diz se o histórico
@@ -45,8 +46,7 @@ export function percentil(posicao: number | null, total: number): number | null 
   return Math.round((1 - (posicao - 1) / (total - 1)) * 100);
 }
 
-export const fmtPct = (x: number | null | undefined, dec = 0) =>
-  x == null ? '—' : `${(x * 100).toFixed(dec).replace('.', ',')}%`;
+/** Fração → "57%" (mantido por compatibilidade; delega aos helpers de utils). */
+export const fmtPct = (x: number | null | undefined, dec = 0) => fmtProb(x, dec);
 
-export const fmtBrl = (x: number | null | undefined) =>
-  x == null ? '—' : `R$ ${x.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const fmtBrl = (x: number | null | undefined) => fmtBRL(x);
