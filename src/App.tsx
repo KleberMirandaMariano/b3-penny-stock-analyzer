@@ -2,11 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getStocks, getOptions, getOptionsLive, getOptionsQuant, analyzeOption, triggerUpdate, getUpdateStatus, getMe, type StocksResponse, type LiveOptionData, type ChainRow, type AnalyzeResult, type OptionsQuant, type QuantSerie } from './services/stockService';
 import { AiAnalysisCard } from './components/AiAnalysisCard';
 import { FafDashboardCard } from './components/FafDashboardCard';
-import { ProbabilityPanel, ProbCell } from './components/ProbabilityPanel';
+import { ProbabilityPanel } from './components/ProbabilityPanel';
+import { TabelaTriagem, PRIMEIRA_ORDEM, ROTULO_COLUNA, type ChaveOrdem, type LinhaTriagem } from './components/TabelaTriagem';
+import { FaixaConfianca, AvisoReserva, type ItemConfianca } from './components/Confianca';
+import { parseDataHora, dataBR, frescorPreco, frescorPregao, rotuloDados, type Frescor } from './frescor';
 import { getProbResumo, type ProbResumo } from './services/probService';
 import { liquidezSerie, liquidezAtivo, brlCompacto, NIVEL_LABEL, LIQ, type LiquidezSerie, type LiquidezAtivo, type NivelLiquidez } from './liquidez';
 import { GuideTip, RegimeGuide, VolGuide, MonteCarloGuide, FaixaGuide, MatrizGuide, ColVIGuide, ColDeltaGuide, ColJustoGuide, ColEdgeGuide, ColPExercGuide, type GuideCtx, type ColCtx } from './components/QuantGuides';
-import { cn, fmtBRL, fmtNum, fmtInt, fmtPct, fmtVar, fmtProb, fmtData, SEM_DADO, type StockData, type OptionData } from './utils';
+import { cn, fmtBRL, fmtNum, fmtInt, fmtPct, fmtVar, fmtProb, fmtData, SEM_DADO, type OptionData } from './utils';
 import { COR, TOOLTIP_STYLE } from './tokens';
 import { calcIV, calcGreeks, bsPrice, normCDF } from './blackScholes';
 import { bayesianUpdate, bayesianSensitivity } from './bayesian';
@@ -15,13 +18,9 @@ import {
   TrendingDown,
   BarChart3,
   Search,
-  ArrowUpDown,
-  Activity,
   DollarSign,
   Layers,
   RefreshCw,
-  Wifi,
-  WifiOff,
   AlertTriangle,
   ChevronLeft,
   X,
@@ -63,8 +62,9 @@ export default function App() {
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortConfig, setSortConfig] = useState<{ key: keyof StockData; direction: 'asc' | 'desc' } | null>(
-    { key: 'varDia', direction: 'desc' }
+  // Padrão: ranking do modelo (P(alta) 3m, do maior para o menor)
+  const [sortConfig, setSortConfig] = useState<{ key: ChaveOrdem; direction: 'asc' | 'desc' } | null>(
+    { key: 'pAlta3m', direction: 'desc' }
   );
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
   const [expandedTickers, setExpandedTickers] = useState<Set<string>>(new Set());
@@ -153,7 +153,7 @@ export default function App() {
     setRefreshing(true);
     setUpdateMsg(targetTicker ? `Atualizando ${targetTicker}…` : 'Atualizando todos os dados…');
     const { ok, mensagem } = await triggerUpdate(targetTicker);
-    setUpdateMsg(ok ? 'Atualização iniciada. A tabela recarrega quando terminar.' : `Erro: ${mensagem}`);
+    setUpdateMsg(ok ? 'Atualização iniciada. A tabela recarrega quando terminar.' : `Não foi possível atualizar: ${mensagem ?? 'servidor sem resposta'}. Tente de novo em alguns minutos.`);
 
     if (ok) {
       // Poll /api/status a cada 3s até updateInProgress=false (máx 90s)
@@ -186,19 +186,63 @@ export default function App() {
   };
 
   const rawStocks = response?.stocks ?? [];
-  const allStocks = useMemo(
-    () => rawStocks.map((s) => ({ ...s, pAlta3m: probResumo?.resumo?.[s.ticker]?.['3m'] ?? null })),
-    [rawStocks, probResumo]
+  // Ranking de P(alta) 3m entre todas as ações que o modelo calculou (1 = maior)
+  const ranking = useMemo(() => {
+    const lista = Object.entries(probResumo?.resumo ?? {})
+      .map(([t, h]) => [t, h?.['3m']] as const)
+      .filter((e): e is readonly [string, number] => e[1] != null)
+      .sort((a, b) => b[1] - a[1]);
+    return { mapa: new Map(lista.map(([t], i) => [t, i + 1])), total: lista.length };
+  }, [probResumo]);
+  const allStocks = useMemo<LinhaTriagem[]>(
+    () => rawStocks.map((s) => ({
+      ...s,
+      pAlta3m: probResumo?.resumo?.[s.ticker]?.['3m'] ?? null,
+      rank3m: ranking.mapa.get(s.ticker) ?? null,
+    })),
+    [rawStocks, probResumo, ranking]
   );
   const isLive = response?.isLive ?? false;
+  const reserva = response != null && !isLive;
   const fonte = response?.fonte ?? '';
   const lastUpdate = response?.lastUpdate ?? allStocks[0]?.ultimaAtualizacao ?? '';
+  // `volume` vem do COTAHIST em R$ (volume financeiro) quando o servidor tem o
+  // arquivo da B3; sem ele, o update_stocks.py usa o volume do yfinance, que é
+  // em QUANTIDADE de ações, e o CSV de reserva também. A unidade varia com a fonte.
+  const volumeEmReais = isLive && /cotahist/i.test(fonte);
+
+  // Idade dos dados (relógio atualizado a cada minuto)
+  const [agora, setAgora] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setAgora(new Date()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const atualizadoEm = useMemo(() => parseDataHora(lastUpdate), [lastUpdate]);
+  const frescorP = useMemo(() => {
+    const f = frescorPreco(atualizadoEm, agora);
+    return reserva ? { ...f, velho: true, titulo: `Fonte de reserva (CSV embutido): ${f.titulo}` } : f;
+  }, [atualizadoEm, agora, reserva]);
+  const itensConfianca = useMemo<ItemConfianca[]>(() => {
+    const opcoes: Frescor = reserva
+      ? { rotulo: 'fonte de reserva', velho: true, titulo: 'Sem servidor, as opções mostradas são exemplos fixos do código.' }
+      : frescorPregao(response?.dataReferencia, agora, 'Opções (COTAHIST da B3)');
+    const prob: Frescor = probResumo?.emAndamento && !probResumo.disponivel
+      ? { rotulo: 'calculando…', velho: false, titulo: probResumo.motivo ?? 'Cálculo em andamento.' }
+      : probResumo?.disponivel
+        ? frescorPregao(probResumo.dataReferencia, agora, 'P(alta)')
+        : { rotulo: 'indisponível', velho: true, titulo: probResumo?.motivo ?? 'Probabilidades não carregadas.' };
+    return [
+      { nome: 'Preço', frescor: frescorP },
+      { nome: 'Opções', frescor: opcoes },
+      { nome: 'P(alta)', frescor: prob },
+    ];
+  }, [reserva, response?.dataReferencia, probResumo, agora, frescorP]);
 
   // Mantém apenas os tickers fixos, na ordem definida
   const displayStocks = useMemo(() =>
     FIXED_TICKERS
       .map(t => allStocks.find(s => s.ticker === t))
-      .filter((s): s is StockData => s !== undefined),
+      .filter((s): s is LinhaTriagem => s !== undefined),
     [allStocks]
   );
 
@@ -206,23 +250,29 @@ export default function App() {
 
   // ---- filtro + ordenação --------------------------------------------------
   const filteredStocks = useMemo(() => {
+    const termo = searchTerm.trim().toLowerCase();
     const source = isSearching ? allStocks : displayStocks;
     let stocks = source.filter(
       (s) =>
-        s.ticker.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.empresa.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.setor.toLowerCase().includes(searchTerm.toLowerCase())
+        s.ticker.toLowerCase().includes(termo) ||
+        s.empresa.toLowerCase().includes(termo) ||
+        s.setor.toLowerCase().includes(termo)
     );
 
     if (sortConfig) {
+      const { key, direction } = sortConfig;
+      const vazio = (v: unknown) => v == null || v === '' || v === 'N/A';
       stocks = [...stocks].sort((a, b) => {
-        const aVal = a[sortConfig.key];
-        const bVal = b[sortConfig.key];
-        if (aVal === null) return 1;
-        if (bVal === null) return -1;
-        if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
-        if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
-        return 0;
+        const aVal = a[key];
+        const bVal = b[key];
+        // Sem dado vai sempre para o fim, nas duas direções
+        if (vazio(aVal) && vazio(bVal)) return 0;
+        if (vazio(aVal)) return 1;
+        if (vazio(bVal)) return -1;
+        const c = typeof aVal === 'string' && typeof bVal === 'string'
+          ? aVal.localeCompare(bVal, 'pt-BR')
+          : (aVal as number) - (bVal as number);
+        return direction === 'asc' ? c : -c;
       });
     }
     return stocks;
@@ -240,21 +290,31 @@ export default function App() {
     return { avgPrice, topGainer, topLoser };
   }, [displayStocks]);
 
-  const handleSort = (key: keyof StockData) => {
+  // Primeiro clique: números do maior para o menor, textos de A a Z
+  const handleSort = (key: ChaveOrdem) => {
     setSortConfig((prev) =>
-      prev?.key === key && prev.direction === 'asc'
-        ? { key, direction: 'desc' }
-        : { key, direction: 'asc' }
+      prev?.key === key
+        ? { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' }
+        : { key, direction: PRIMEIRA_ORDEM[key] ?? 'asc' }
     );
   };
 
+  const abrirLinha = (ticker: string) => {
+    setSelectedTicker(ticker);
+    toggleExpand(ticker);
+  };
+
+  const ordemTexto = sortConfig
+    ? `ordenadas por ${ROTULO_COLUNA[sortConfig.key] ?? sortConfig.key}, ${sortConfig.direction === 'desc' ? 'do maior para o menor' : 'do menor para o maior'}`
+    : 'na ordem da carteira';
+
   // ---- estados de carregamento / erro --------------------------------------
-  if (loading) {
+  if (loading && !response) {
     return (
-      <div className="min-h-screen bg-fundo flex items-center justify-center">
+      <div className="min-h-screen bg-fundo flex items-center justify-center" role="status">
         <div className="text-center space-y-4">
-          <div className="w-10 h-10 border-2 border-tinta border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm text-tinta-2">Carregando dados da B3…</p>
+          <div className="w-8 h-8 border-2 border-tinta border-t-transparent rounded-full animate-spin mx-auto" aria-hidden="true" />
+          <p className="text-sm text-tinta-2">{error ?? 'Carregando dados da B3…'}</p>
         </div>
       </div>
     );
@@ -263,182 +323,186 @@ export default function App() {
   if (error && allStocks.length === 0) {
     return (
       <div className="min-h-screen bg-fundo flex items-center justify-center p-8">
-        <div className="bg-white rounded-lg border border-baixa/30 p-8 max-w-md text-center space-y-4">
-          <AlertTriangle className="w-10 h-10 text-baixa mx-auto" />
-          <h2 className="font-bold text-lg">Erro ao carregar dados</h2>
+        <div className="bg-superficie rounded-lg border border-linha p-8 max-w-md text-center space-y-4">
+          <AlertTriangle className="w-8 h-8 text-tinta-2 mx-auto" aria-hidden="true" />
+          <h2 className="font-semibold text-lg">Não foi possível carregar os dados</h2>
           <p className="text-sm text-tinta-2">{error}</p>
           <button
             onClick={loadData}
-            className="px-6 py-2 bg-tinta text-white rounded-full text-sm hover:bg-tinta/80 transition-colors"
+            className="h-10 px-5 bg-tinta text-white rounded-md text-sm font-medium hover:bg-tinta/90"
           >
-            Tentar novamente
+            Tentar de novo
           </button>
         </div>
       </div>
     );
   }
-
 
   // ---- página: lista de ativos ---------------------------------------------
   if (showStocksList) {
     return (
-      <div className="min-h-screen bg-fundo text-tinta font-sans">
-        <div className="bg-white border-b border-linha px-6 py-4 flex items-center gap-4 sticky top-0 z-10">
+      <div className="min-h-screen bg-fundo text-tinta">
+        <div className="bg-superficie border-b border-linha px-6 py-4 flex items-center gap-4 sticky top-0 z-10">
           <button
             onClick={() => setShowStocksList(false)}
-            className="p-2 rounded-full hover:bg-fundo transition-colors"
+            aria-label="Voltar"
+            className="p-2 rounded-md hover:bg-fundo"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
           <div>
-            <h2 className="font-bold text-lg">Carteira monitorada</h2>
+            <h2 className="font-semibold text-lg">Carteira monitorada</h2>
             <p className="text-xs text-tinta-2">{displayStocks.length} ativos</p>
           </div>
         </div>
-        <div className="max-w-2xl mx-auto p-6 space-y-2">
-          {displayStocks.map((stock, idx) => (
-            <motion.div
-              key={stock.ticker}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.03 }}
-              className="bg-white rounded-lg border border-linha px-5 py-4 flex items-center justify-between hover:border-tinta-2 transition-colors cursor-pointer"
-              onClick={() => { setShowStocksList(false); setSelectedTicker(stock.ticker); }}
-            >
-              <div className="flex items-center gap-4">
-                <span className="text-xs font-medium text-tinta-2 w-5 text-right">{idx + 1}</span>
-                <div>
-                  <p className="font-mono font-semibold text-sm">{stock.ticker}</p>
-                  <p className="text-xs text-tinta-2 truncate max-w-[200px]">{stock.empresa}</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <p className="font-bold text-sm">{fmtBRL(stock.preco)}</p>
-                <p className={cn("text-xs", varClass(stock.varDia))}>
-                  {fmtVar(stock.varDia)}
-                </p>
-              </div>
-            </motion.div>
+        <ul className="max-w-2xl mx-auto p-6 space-y-2">
+          {displayStocks.map((stock) => (
+            <li key={stock.ticker}>
+              <button
+                type="button"
+                className="w-full bg-superficie rounded-md border border-linha px-5 py-3 flex items-center justify-between hover:border-tinta-2 text-left"
+                onClick={() => { setShowStocksList(false); setSelectedTicker(stock.ticker); }}
+              >
+                <span>
+                  <span className="block font-mono font-semibold text-sm">{stock.ticker}</span>
+                  <span className="block text-xs text-tinta-2 truncate max-w-[200px]">{stock.empresa}</span>
+                </span>
+                <span className="text-right">
+                  <span className="block font-semibold text-sm">{fmtBRL(stock.preco)}</span>
+                  <span className={cn('block text-xs', reserva || !stock.varDia ? 'text-tinta-2' : stock.varDia > 0 ? 'text-alta' : 'text-baixa')}>
+                    {fmtVar(stock.varDia)}
+                  </span>
+                </span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
     );
   }
 
+  const tabela = (
+    <TabelaTriagem
+      linhas={filteredStocks}
+      rankTotal={ranking.total}
+      ordem={sortConfig}
+      onOrdenar={handleSort}
+      selecionado={selectedTicker}
+      expandidos={expandedTickers}
+      onAbrir={abrirLinha}
+      onAbrirProb={setProbTicker}
+      volumeEmReais={volumeEmReais}
+      reserva={reserva}
+      motivoSemProb={probResumo && !probResumo.disponivel ? (probResumo.motivo ?? 'probabilidade ainda não calculada') : undefined}
+      renderExpandido={(stock, colunas) => (
+        <ExpandedOptionsRow
+          key={`opts-${stock.ticker}`}
+          ticker={stock.ticker}
+          currentPrice={stock.preco}
+          colSpan={colunas}
+          opts={optionsCache[stock.ticker]}
+          isLoading={loadingOptions === stock.ticker || !optionsCache[stock.ticker]}
+        />
+      )}
+    />
+  );
+
   // ---- render principal ----------------------------------------------------
   return (
-    <div className="min-h-screen bg-fundo text-tinta font-sans p-4 md:p-8">
-      <div className="max-w-7xl mx-auto space-y-8">
+    <div className="min-h-screen bg-fundo text-tinta">
+      {reserva && (
+        <AvisoReserva
+          data={dataBR(atualizadoEm) ?? (lastUpdate || 'data desconhecida')}
+          onTentar={loadData}
+          tentando={loading}
+        />
+      )}
 
-        {/* Header */}
-        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-linha pb-6">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight">Stock Radar BR</h1>
-          </div>
-          <div className="flex items-center gap-3 flex-wrap">
-            {/* Badge de fonte */}
-            <div className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium",
-              isLive
-                ? "bg-white text-tinta-2 border border-linha"
-                : "bg-alerta-claro text-alerta-texto border border-alerta/50"
-            )}>
-              {isLive ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-              {isLive ? 'Dados ao vivo' : 'Dados de reserva'}
-            </div>
+      <div className="max-w-7xl mx-auto px-4 md:px-8 pb-12">
+        {/* Cabeçalho: busca, atualização e idade dos dados */}
+        <header className="border-b border-linha">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4">
+            <h1 className="text-lg font-semibold mr-2">Stock Radar BR</h1>
 
-            {/* Busca */}
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-tinta-2" />
+            <div className="relative w-full sm:w-72 order-last sm:order-none">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-tinta-2" aria-hidden="true" />
               <input
-                type="text"
+                type="search"
+                aria-label="Buscar ticker ou empresa"
                 placeholder="Buscar ticker ou empresa"
-                className="pl-10 pr-8 py-2 bg-white border border-linha rounded-full text-sm w-full md:w-64 transition-colors"
+                className="w-full h-10 pl-9 pr-9 bg-superficie border border-linha rounded-md text-sm placeholder:text-tinta-2 focus-visible:border-modelo"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
               {isSearching && (
                 <button
+                  type="button"
+                  aria-label="Limpar busca"
                   onClick={() => setSearchTerm('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-tinta-2 hover:text-tinta-2"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-sm text-tinta-2 hover:text-tinta"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
 
-            {/* Botão de pesquisar */}
             <button
+              type="button"
               onClick={handleRefresh}
               disabled={refreshing}
-              title={searchTerm.trim() ? `Baixar de novo os dados de ${searchTerm.toUpperCase()}` : "Baixar de novo os dados de todas as ações"}
-              className={cn(
-                "flex items-center gap-2 px-6 py-2.5 rounded-full text-sm font-bold transition-colors border",
-                refreshing
-                  ? "bg-tinta text-white/80 border-tinta cursor-not-allowed shadow-none"
-                  : "bg-tinta text-white border-tinta hover:bg-tinta/90"
-              )}
+              title={searchTerm.trim() ? `Baixar de novo os dados de ${searchTerm.toUpperCase()}` : 'Baixar de novo os dados de todas as ações'}
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-md text-sm font-medium bg-tinta text-white hover:bg-tinta/90 disabled:cursor-not-allowed disabled:bg-tinta/80"
             >
-              <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} />
+              <RefreshCw className={cn('w-4 h-4', refreshing && 'animate-spin')} aria-hidden="true" />
               {refreshing ? 'Atualizando…' : 'Atualizar dados'}
             </button>
 
-            {/* Última atualização */}
-            <div className="hidden lg:block text-right">
-              <p className="text-xs font-medium text-tinta-2">Última atualização</p>
-              <p className="text-xs">{lastUpdate}</p>
-            </div>
+            <p
+              className={cn('ml-auto flex items-center gap-2 text-sm', frescorP.velho ? 'text-alerta-texto' : 'text-tinta-2')}
+              title={frescorP.titulo}
+            >
+              <span aria-hidden="true" className={cn('w-2 h-2 rounded-full', frescorP.velho ? 'bg-alerta' : 'bg-tinta')} />
+              {rotuloDados(atualizadoEm, agora)}
+              {reserva && ' (reserva)'}
+            </p>
 
-            {/* Usuário logado + sair */}
             {me?.email && (
-              <div className="flex items-center gap-2 pl-3 border-l border-linha">
+              <div className="flex items-center gap-2 pl-4 border-l border-linha">
                 <span className="hidden md:inline text-xs text-tinta-2 max-w-[160px] truncate" title={me.email}>{me.email}</span>
                 <a
                   href={me.logoutUrl ?? '/_oauth/logout'}
-                  className="text-xs font-semibold text-tinta-2 hover:text-tinta border border-linha rounded-full px-3 py-1.5 transition-colors"
+                  className="text-xs font-medium text-tinta-2 hover:text-tinta border border-linha rounded-md px-3 py-1.5"
                 >
                   Sair
                 </a>
               </div>
             )}
           </div>
+
+          <div className="pb-3">
+            <FaixaConfianca itens={itensConfianca} />
+          </div>
         </header>
 
-        {/* Mensagem de status da atualização */}
-        <AnimatePresence>
-          {updateMsg && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="bg-modelo-claro border border-modelo/30 rounded-md px-4 py-3 text-sm text-modelo"
-            >
-              {updateMsg}
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {updateMsg && (
+          <p role="status" className="mt-4 bg-superficie border border-linha rounded-md px-4 py-2.5 text-sm text-tinta">
+            {updateMsg}
+          </p>
+        )}
 
-        {/* Vista de busca: só tabela */}
+        <div className="space-y-6 mt-6">
         {isSearching ? (
-          <div className="bg-white rounded-lg border border-linha overflow-hidden">
-            <div className="p-6 border-b border-linha flex items-center justify-between">
-              <div>
-                <h3 className="font-semibold text-lg">Resultados para "{searchTerm}"</h3>
-                <p className="text-xs text-tinta-2 mt-0.5">{filteredStocks.length} ativo{filteredStocks.length !== 1 ? 's' : ''} encontrado{filteredStocks.length !== 1 ? 's' : ''}</p>
-              </div>
-              <Activity className="w-4 h-4 text-tinta-2" />
+          <section aria-labelledby="titulo-tabela" className="bg-superficie rounded-lg border border-linha overflow-hidden">
+            <div className="px-5 py-4 border-b border-linha">
+              <h2 id="titulo-tabela" className="font-semibold text-base">Resultados para “{searchTerm.trim()}”</h2>
+              <p className="text-xs text-tinta-2 mt-0.5">
+                {filteredStocks.length === 0
+                  ? 'Nenhuma ação encontrada. Confira o ticker ou use “Atualizar dados” para buscá-la na B3.'
+                  : `${filteredStocks.length} ${filteredStocks.length === 1 ? 'ação' : 'ações'}, ${ordemTexto}`}
+              </p>
             </div>
-            <StocksTable
-              stocks={filteredStocks}
-              selectedTicker={selectedTicker}
-              expandedTickers={expandedTickers}
-              optionsCache={optionsCache}
-              loadingOptions={loadingOptions}
-              onSort={handleSort}
-              onRowClick={(ticker) => { setSelectedTicker(ticker); toggleExpand(ticker); }}
-              onOpenProb={setProbTicker}
-            />
-          </div>
+            {filteredStocks.length > 0 && tabela}
+          </section>
         ) : (
           <>
             {/* Stats Grid */}
@@ -464,147 +528,63 @@ export default function App() {
               />
             </div>
 
-        {/* Charts Section */}
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-          <div className="xl:col-span-2 flex flex-col">
-
-            {/* Comparativo de Preços (estica até a altura do card ao lado) */}
-            <div className="flex-1 bg-white p-4 md:p-6 rounded-lg border border-linha">
-              <div className="flex items-center justify-between mb-6">
-                <div>
-                  <h3 className="font-semibold text-lg">Comparativo de preços</h3>
-                  <p className="text-xs text-tinta-2">Clique em uma barra para ver o histórico detalhado</p>
-                </div>
-                <BarChart3 className="w-4 h-4 text-tinta-2" />
-              </div>
-              <div className="h-[250px] md:h-[300px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={displayStocks}
-                    margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
-                    onClick={(data) => data && setSelectedTicker(data.activeLabel ?? null)}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={COR.linha} />
-                    <XAxis dataKey="ticker" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: COR.tinta2 }} />
-                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: COR.tinta2 }} />
-                    <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: COR.fundo }} />
-                    <Bar dataKey="preco" fill={COR.tinta} radius={[4, 4, 0, 0]} barSize={32} className="cursor-pointer">
-                      {displayStocks.map((entry, index) => (
-                        <Cell
-                          key={`cell-${index}`}
-                          fill={entry.ticker === selectedTicker ? COR.modelo : COR.tinta}
-                          fillOpacity={entry.ticker === selectedTicker ? 1 : 0.8}
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          </div>
-
-          {/* Dashboard do financial-analysis-framework (substitui o gráfico de setores) */}
-          <FafDashboardCard />
-        </div>
-
-        {/* Tabela */}
-        <div className="bg-white rounded-lg border border-linha overflow-hidden">
-          <div className="p-6 border-b border-linha flex items-center justify-between">
-            <div>
-              <h3 className="font-semibold text-lg">Visão detalhada</h3>
-              <p className="text-xs text-tinta-2 mt-0.5">{filteredStocks.length} de {displayStocks.length} ativos</p>
-            </div>
-            <Activity className="w-4 h-4 text-tinta-2" />
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-fundo border-b border-linha">
-                  <TableHead label="Ticker" sortKey="ticker" onSort={handleSort} />
-                  <TableHead label="Empresa" sortKey="empresa" onSort={handleSort} />
-                  <TableHead label="Preço" sortKey="preco" onSort={handleSort} />
-                  <TableHead label="P(alta) 3m" sortKey="pAlta3m" onSort={handleSort} />
-                  <TableHead label="Setor" sortKey="setor" onSort={handleSort} />
-                  <TableHead label="Var. Dia" sortKey="varDia" onSort={handleSort} />
-                  <TableHead label="Var. Semana" sortKey="varSemana" onSort={handleSort} />
-                  <TableHead label="Var. Ano" sortKey="var1a" onSort={handleSort} />
-                  <TableHead label="P/L" sortKey="pl" onSort={handleSort} />
-                  <TableHead label="P/VP" sortKey="pvp" onSort={handleSort} />
-                  <TableHead label="Upside" sortKey="upsideGraham" onSort={handleSort} />
-                </tr>
-              </thead>
-              <tbody>
-                <AnimatePresence mode="popLayout">
-                  {filteredStocks.map((stock) => (
-                    <React.Fragment key={stock.ticker}>
-                      <motion.tr
-                        layout
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        onClick={() => {
-                          setSelectedTicker(stock.ticker);
-                          toggleExpand(stock.ticker);
-                        }}
-                        className={cn(
-                          "border-b border-linha hover:bg-fundo transition-colors cursor-pointer",
-                          selectedTicker === stock.ticker && "bg-modelo-claro"
-                        )}
+            {/* Charts Section */}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+              <div className="xl:col-span-2 flex flex-col">
+                <div className="flex-1 bg-superficie p-4 md:p-6 rounded-lg border border-linha">
+                  <div className="flex items-center justify-between mb-6">
+                    <div>
+                      <h3 className="font-semibold text-lg">Comparativo de preços</h3>
+                      <p className="text-xs text-tinta-2">Clique em uma barra para selecionar a ação na tabela</p>
+                    </div>
+                    <BarChart3 className="w-4 h-4 text-tinta-2" aria-hidden="true" />
+                  </div>
+                  <div className="h-[250px] md:h-[300px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={displayStocks}
+                        margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                        onClick={(data) => data && setSelectedTicker(data.activeLabel ?? null)}
                       >
-                        <td className="px-6 py-4 font-mono font-semibold text-sm">
-                          <div className="flex items-center gap-2">
-                            <motion.span
-                              animate={{ rotate: expandedTickers.has(stock.ticker) ? 180 : 0 }}
-                              className="text-tinta-2"
-                            >
-                              ▾
-                            </motion.span>
-                            {stock.ticker}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 text-sm text-tinta truncate max-w-[200px]">{stock.empresa}</td>
-                        <td className="px-6 py-4 text-sm whitespace-nowrap">{fmtBRL(stock.preco)}</td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <ProbCell p={stock.pAlta3m} onOpen={() => setProbTicker(stock.ticker)} />
-                        </td>
-                        <td className="px-6 py-4 text-xs text-tinta-2">{stock.setor}</td>
-                        <td className={cn("px-6 py-4 text-sm", varClass(stock.varDia))}>
-                          {fmtVar(stock.varDia)}
-                        </td>
-                        <td className={cn("px-6 py-4 text-sm", varClass(stock.varSemana))}>
-                          {fmtVar(stock.varSemana)}
-                        </td>
-                        <td className={cn("px-6 py-4 text-sm", varClass(stock.var1a))}>
-                          {fmtVar(stock.var1a)}
-                        </td>
-                        <td className="px-6 py-4 text-sm">{fmtNum(stock.pl)}</td>
-                        <td className="px-6 py-4 text-sm">{fmtNum(stock.pvp)}</td>
-                        <td className={cn("px-6 py-4 text-sm", varClass(stock.upsideGraham))}>
-                          {fmtVar(stock.upsideGraham)}
-                        </td>
-                      </motion.tr>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={COR.linha} />
+                        <XAxis dataKey="ticker" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: COR.tinta2 }} />
+                        <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: COR.tinta2 }} />
+                        <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: COR.fundo }} />
+                        <Bar dataKey="preco" fill={COR.tinta} radius={[3, 3, 0, 0]} barSize={32} className="cursor-pointer">
+                          {displayStocks.map((entry, index) => (
+                            <Cell
+                              key={`cell-${index}`}
+                              fill={entry.ticker === selectedTicker ? COR.modelo : COR.tinta}
+                              fillOpacity={entry.ticker === selectedTicker ? 1 : 0.8}
+                            />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              </div>
 
-                      {/* Visão Detalhada de Opções (lazy-loaded) */}
-                      <AnimatePresence>
-                        {expandedTickers.has(stock.ticker) && (
-                          <ExpandedOptionsRow
-                            key={`opts-${stock.ticker}`}
-                            ticker={stock.ticker}
-                            currentPrice={stock.preco}
-                            opts={optionsCache[stock.ticker]}
-                            isLoading={loadingOptions === stock.ticker || !optionsCache[stock.ticker]}
-                          />
-                        )}
-                      </AnimatePresence>
-                    </React.Fragment>
-                  ))}
-                </AnimatePresence>
-              </tbody>
-            </table>
-          </div>
-        </div>
+              {/* Dashboard do financial-analysis-framework */}
+              <FafDashboardCard />
+            </div>
+
+            {/* Tabela de triagem */}
+            <section aria-labelledby="titulo-tabela" className="bg-superficie rounded-lg border border-linha overflow-hidden">
+              <div className="px-5 py-4 border-b border-linha flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+                <div>
+                  <h2 id="titulo-tabela" className="font-semibold text-base">Triagem</h2>
+                  <p className="text-xs text-tinta-2 mt-0.5">{filteredStocks.length} ações, {ordemTexto}</p>
+                </div>
+                <p className="text-xs text-tinta-2 max-w-md">
+                  O modelo é melhor em ordenar as ações do que em acertar o nível da probabilidade: compare pelo <span className="text-modelo font-medium">#ranking</span>.
+                </p>
+              </div>
+              {tabela}
+            </section>
           </>
         )}
+        </div>
 
         {/* Probabilidade de alta (painel lateral) */}
         <AnimatePresence>
@@ -617,128 +597,12 @@ export default function App() {
           )}
         </AnimatePresence>
 
-                {/* Footer */}
-        <footer className="pt-8 pb-12 text-center space-y-2">
+        <footer className="pt-10 text-center space-y-1">
           <p className="text-xs text-tinta-2">
-            Atualizado em {lastUpdate || fmtData(new Date().toISOString())}
-            {fonte && <> · Fonte: {fonte}</>}
-          </p>
-          <p className="text-xs text-tinta-2">
-            Não representa recomendação de investimento. Dados: B3, rb3, Yahoo Finance.
+            Fonte: {fonte || 'desconhecida'}. Não representa recomendação de investimento.
           </p>
         </footer>
       </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Helpers de formatação
-// ---------------------------------------------------------------------------
-
-function varClass(val: number | null): string {
-  if (val == null) return 'text-tinta-2';
-  return val > 0 ? 'text-alta' : val < 0 ? 'text-baixa' : 'text-tinta-2';
-}
-
-// ---------------------------------------------------------------------------
-// StocksTable
-// ---------------------------------------------------------------------------
-function StocksTable({
-  stocks,
-  selectedTicker,
-  expandedTickers,
-  optionsCache,
-  loadingOptions,
-  onSort,
-  onRowClick,
-  onOpenProb,
-}: {
-  stocks: StockData[];
-  selectedTicker: string | null;
-  expandedTickers: Set<string>;
-  optionsCache: Record<string, OptionData[]>;
-  loadingOptions: string | null;
-  onSort: (key: keyof StockData) => void;
-  onRowClick: (ticker: string) => void;
-  onOpenProb: (ticker: string) => void;
-}) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left border-collapse">
-        <thead>
-          <tr className="bg-fundo border-b border-linha">
-            <TableHead label="Ticker" sortKey="ticker" onSort={onSort} />
-            <TableHead label="Empresa" sortKey="empresa" onSort={onSort} />
-            <TableHead label="Preço" sortKey="preco" onSort={onSort} />
-            <TableHead label="P(alta) 3m" sortKey="pAlta3m" onSort={onSort} />
-            <TableHead label="Setor" sortKey="setor" onSort={onSort} />
-            <TableHead label="Var. Dia" sortKey="varDia" onSort={onSort} />
-            <TableHead label="Var. Semana" sortKey="varSemana" onSort={onSort} />
-            <TableHead label="Var. Ano" sortKey="var1a" onSort={onSort} />
-            <TableHead label="P/L" sortKey="pl" onSort={onSort} />
-            <TableHead label="P/VP" sortKey="pvp" onSort={onSort} />
-            <TableHead label="Upside" sortKey="upsideGraham" onSort={onSort} />
-          </tr>
-        </thead>
-        <tbody>
-            {stocks.map((stock) => (
-              <React.Fragment key={stock.ticker}>
-                <tr
-                  onClick={() => onRowClick(stock.ticker)}
-                  className={cn(
-                    "border-b border-linha hover:bg-fundo transition-colors cursor-pointer",
-                    selectedTicker === stock.ticker && "bg-modelo-claro"
-                  )}
-                >
-                  <td className="px-6 py-4 font-mono font-semibold text-sm">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={cn(
-                          "text-tinta-2 transition-transform duration-200 inline-block",
-                          expandedTickers.has(stock.ticker) && "rotate-180"
-                        )}
-                      >
-                        ▾
-                      </span>
-                      {stock.ticker}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-sm text-tinta truncate max-w-[200px]">{stock.empresa}</td>
-                  <td className="px-6 py-4 text-sm whitespace-nowrap">{fmtBRL(stock.preco)}</td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <ProbCell p={stock.pAlta3m} onOpen={() => onOpenProb(stock.ticker)} />
-                  </td>
-                  <td className="px-6 py-4 text-xs text-tinta-2">{stock.setor}</td>
-                  <td className={cn("px-6 py-4 text-sm", varClass(stock.varDia))}>
-                    {fmtVar(stock.varDia)}
-                  </td>
-                  <td className={cn("px-6 py-4 text-sm", varClass(stock.varSemana))}>
-                    {fmtVar(stock.varSemana)}
-                  </td>
-                  <td className={cn("px-6 py-4 text-sm", varClass(stock.var1a))}>
-                    {fmtVar(stock.var1a)}
-                  </td>
-                  <td className="px-6 py-4 text-sm">{fmtNum(stock.pl)}</td>
-                  <td className="px-6 py-4 text-sm">{fmtNum(stock.pvp)}</td>
-                  <td className={cn("px-6 py-4 text-sm", varClass(stock.upsideGraham))}>
-                    {fmtVar(stock.upsideGraham)}
-                  </td>
-                </tr>
-
-                {expandedTickers.has(stock.ticker) && (
-                  <ExpandedOptionsRow
-                    key={`opts-${stock.ticker}`}
-                    ticker={stock.ticker}
-                    currentPrice={stock.preco}
-                    opts={optionsCache[stock.ticker]}
-                    isLoading={loadingOptions === stock.ticker || !optionsCache[stock.ticker]}
-                  />
-                )}
-              </React.Fragment>
-            ))}
-        </tbody>
-      </table>
     </div>
   );
 }
@@ -770,24 +634,6 @@ function StatCard({
         {subValue && <span className="text-sm text-tinta-2">{subValue}</span>}
       </div>
     </div>
-  );
-}
-
-function TableHead({
-  label, sortKey, onSort,
-}: {
-  label: string; sortKey: keyof StockData; onSort: (key: keyof StockData) => void;
-}) {
-  return (
-    <th
-      className="px-6 py-4 text-xs font-medium text-tinta-2 cursor-pointer hover:text-tinta transition-colors"
-      onClick={() => onSort(sortKey)}
-    >
-      <div className="flex items-center gap-2">
-        {label}
-        <ArrowUpDown className="w-3 h-3 opacity-50" />
-      </div>
-    </th>
   );
 }
 
@@ -1630,12 +1476,14 @@ function ExpandedOptionsRow({
   isLoading,
   opts,
   currentPrice,
+  colSpan,
 }: {
   key?: string;
   ticker: string;
   isLoading: boolean;
   opts: OptionData[] | undefined;
   currentPrice: number;
+  colSpan: number;
 }) {
   const [selectedOption, setSelectedOption] = useState<OptionData | null>(null);
 
@@ -1775,7 +1623,7 @@ function ExpandedOptionsRow({
 
   return (
     <tr className="bg-fundo">
-      <td colSpan={11} className="p-0">
+      <td colSpan={colSpan} className="p-0">
         <div
           ref={panelRef}
           className="sticky left-0 box-border px-4 sm:px-6 py-6 sm:py-8"
