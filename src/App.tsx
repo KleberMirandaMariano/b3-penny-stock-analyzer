@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getStocks, getOptions, getOptionsLive, getOptionsQuant, analyzeOption, triggerUpdate, getUpdateStatus, getMe, type StocksResponse, type LiveOptionData, type ChainRow, type AnalyzeResult, type OptionsQuant, type QuantSerie } from './services/stockService';
 import { AiAnalysisCard } from './components/AiAnalysisCard';
 import { FafDashboardCard } from './components/FafDashboardCard';
+import { MatrizProbLiquidez } from './components/MatrizProbLiquidez';
+import { Hoje } from './components/Hoje';
+import { alertasDoDia, destaquesDoDia } from './alertas';
 import { ProbabilityPanel } from './components/ProbabilityPanel';
 import { TabelaTriagem, PRIMEIRA_ORDEM, ROTULO_COLUNA, type ChaveOrdem, type LinhaTriagem } from './components/TabelaTriagem';
 import { FaixaConfianca, AvisoReserva, type ItemConfianca } from './components/Confianca';
@@ -49,6 +52,13 @@ const FIXED_TICKERS = [
   'CMIN3', 'GMAT3', 'CSAN3', 'POMO4', 'USIM5', 'PETR4', 'VALE3', 'ITUB4', 'BBAS3', 'BBDC4',
 ];
 
+/** Erros de rede ("HTTP 500", "Failed to fetch") viram frase; motivos do servidor passam como vieram. */
+function motivoProbLegivel(m?: string): string {
+  if (!m) return 'probabilidade ainda não calculada';
+  if (/^HTTP \d|fetch|network|timeout|abort/i.test(m)) return 'o servidor não respondeu ao pedido da probabilidade';
+  return m.replace(/\.$/, '');
+}
+
 // ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------
@@ -70,7 +80,6 @@ export default function App() {
   const [expandedTickers, setExpandedTickers] = useState<Set<string>>(new Set());
   const [optionsCache, setOptionsCache] = useState<Record<string, OptionData[]>>({});
   const [loadingOptions, setLoadingOptions] = useState<string | null>(null);
-  const [showStocksList, setShowStocksList] = useState(false);
   const [probResumo, setProbResumo] = useState<ProbResumo | null>(null);
   const [probTicker, setProbTicker] = useState<string | null>(null);
 
@@ -230,7 +239,7 @@ export default function App() {
       ? { rotulo: 'calculando…', velho: false, titulo: probResumo.motivo ?? 'Cálculo em andamento.' }
       : probResumo?.disponivel
         ? frescorPregao(probResumo.dataReferencia, agora, 'P(alta)')
-        : { rotulo: 'indisponível', velho: true, titulo: probResumo?.motivo ?? 'Probabilidades não carregadas.' };
+        : { rotulo: 'indisponível', velho: true, titulo: reserva ? 'Sem servidor, não há probabilidade.' : `P(alta): ${motivoProbLegivel(probResumo?.motivo)}.` };
     return [
       { nome: 'Preço', frescor: frescorP },
       { nome: 'Opções', frescor: opcoes },
@@ -278,17 +287,9 @@ export default function App() {
     return stocks;
   }, [allStocks, displayStocks, isSearching, searchTerm, sortConfig]);
 
-  // ---- estatísticas --------------------------------------------------------
-  const stats = useMemo(() => {
-    if (displayStocks.length === 0)
-      return { avgPrice: 0, topGainer: null, topLoser: null };
-
-    const avgPrice = displayStocks.reduce((a, s) => a + s.preco, 0) / displayStocks.length;
-    const topGainer = [...displayStocks].sort((a, b) => (b.varDia ?? -999) - (a.varDia ?? -999))[0];
-    const topLoser = [...displayStocks].sort((a, b) => (a.varDia ?? 999) - (b.varDia ?? 999))[0];
-
-    return { avgPrice, topGainer, topLoser };
-  }, [displayStocks]);
+  // ---- coluna "Hoje" -------------------------------------------------------
+  const destaques = useMemo(() => destaquesDoDia(displayStocks), [displayStocks]);
+  const alertas = useMemo(() => alertasDoDia(displayStocks, itensConfianca, reserva), [displayStocks, itensConfianca, reserva]);
 
   // Primeiro clique: números do maior para o menor, textos de A a Z
   const handleSort = (key: ChaveOrdem) => {
@@ -303,6 +304,24 @@ export default function App() {
     setSelectedTicker(ticker);
     toggleExpand(ticker);
   };
+
+  // Clique no gráfico ou na coluna "Hoje" = selecionar a linha na tabela
+  const irParaLinha = (ticker: string) => {
+    setSearchTerm('');
+    setSelectedTicker(ticker);
+    if (!expandedTickers.has(ticker)) toggleExpand(ticker);
+    requestAnimationFrame(() => {
+      const tr = document.querySelector<HTMLTableRowElement>(`tr[data-ticker="${ticker}"]`);
+      if (!tr) return;
+      const reduz = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      tr.scrollIntoView({ block: 'start', behavior: reduz ? 'auto' : 'smooth' });
+      tr.focus({ preventScroll: true });
+    });
+  };
+
+  const motivoSemProb = reserva
+    ? 'o servidor está fora do ar'
+    : probResumo && !probResumo.disponivel ? motivoProbLegivel(probResumo.motivo) : undefined;
 
   const ordemTexto = sortConfig
     ? `ordenadas por ${ROTULO_COLUNA[sortConfig.key] ?? sortConfig.key}, ${sortConfig.direction === 'desc' ? 'do maior para o menor' : 'do menor para o maior'}`
@@ -338,49 +357,6 @@ export default function App() {
     );
   }
 
-  // ---- página: lista de ativos ---------------------------------------------
-  if (showStocksList) {
-    return (
-      <div className="min-h-screen bg-fundo text-tinta">
-        <div className="bg-superficie border-b border-linha px-6 py-4 flex items-center gap-4 sticky top-0 z-10">
-          <button
-            onClick={() => setShowStocksList(false)}
-            aria-label="Voltar"
-            className="p-2 rounded-md hover:bg-fundo"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <div>
-            <h2 className="font-semibold text-lg">Carteira monitorada</h2>
-            <p className="text-xs text-tinta-2">{displayStocks.length} ativos</p>
-          </div>
-        </div>
-        <ul className="max-w-2xl mx-auto p-6 space-y-2">
-          {displayStocks.map((stock) => (
-            <li key={stock.ticker}>
-              <button
-                type="button"
-                className="w-full bg-superficie rounded-md border border-linha px-5 py-3 flex items-center justify-between hover:border-tinta-2 text-left"
-                onClick={() => { setShowStocksList(false); setSelectedTicker(stock.ticker); }}
-              >
-                <span>
-                  <span className="block font-mono font-semibold text-sm">{stock.ticker}</span>
-                  <span className="block text-xs text-tinta-2 truncate max-w-[200px]">{stock.empresa}</span>
-                </span>
-                <span className="text-right">
-                  <span className="block font-semibold text-sm">{fmtBRL(stock.preco)}</span>
-                  <span className={cn('block text-xs', reserva || !stock.varDia ? 'text-tinta-2' : stock.varDia > 0 ? 'text-alta' : 'text-baixa')}>
-                    {fmtVar(stock.varDia)}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
-  }
-
   const tabela = (
     <TabelaTriagem
       linhas={filteredStocks}
@@ -393,7 +369,7 @@ export default function App() {
       onAbrirProb={setProbTicker}
       volumeEmReais={volumeEmReais}
       reserva={reserva}
-      motivoSemProb={probResumo && !probResumo.disponivel ? (probResumo.motivo ?? 'probabilidade ainda não calculada') : undefined}
+      motivoSemProb={motivoSemProb}
       renderExpandido={(stock, colunas) => (
         <ExpandedOptionsRow
           key={`opts-${stock.ticker}`}
@@ -505,68 +481,30 @@ export default function App() {
           </section>
         ) : (
           <>
-            {/* Stats Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <StatCard
-                label="Total de ativos"
-                value={displayStocks.length}
-                icon={<Layers className="w-4 h-4" />}
-                onIconClick={() => setShowStocksList(true)}
-              />
-              <StatCard label="Preço médio" value={fmtBRL(stats.avgPrice)} icon={<DollarSign className="w-4 h-4" />} />
-              <StatCard
-                label="Maior alta do dia"
-                value={stats.topGainer?.ticker ?? SEM_DADO}
-                subValue={stats.topGainer?.varDia != null ? fmtVar(stats.topGainer.varDia) : undefined}
-                icon={<TrendingUp className="w-4 h-4 text-alta" />}
-              />
-              <StatCard
-                label="Maior baixa do dia"
-                value={stats.topLoser?.ticker ?? SEM_DADO}
-                subValue={stats.topLoser?.varDia != null ? fmtVar(stats.topLoser.varDia) : undefined}
-                icon={<TrendingDown className="w-4 h-4 text-baixa" />}
-              />
-            </div>
-
-            {/* Charts Section */}
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-              <div className="xl:col-span-2 flex flex-col">
-                <div className="flex-1 bg-superficie p-4 md:p-6 rounded-lg border border-linha">
-                  <div className="flex items-center justify-between mb-6">
-                    <div>
-                      <h3 className="font-semibold text-lg">Comparativo de preços</h3>
-                      <p className="text-xs text-tinta-2">Clique em uma barra para selecionar a ação na tabela</p>
-                    </div>
-                    <BarChart3 className="w-4 h-4 text-tinta-2" aria-hidden="true" />
-                  </div>
-                  <div className="h-[250px] md:h-[300px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={displayStocks}
-                        margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
-                        onClick={(data) => data && setSelectedTicker(data.activeLabel ?? null)}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={COR.linha} />
-                        <XAxis dataKey="ticker" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: COR.tinta2 }} />
-                        <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: COR.tinta2 }} />
-                        <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: COR.fundo }} />
-                        <Bar dataKey="preco" fill={COR.tinta} radius={[3, 3, 0, 0]} barSize={32} className="cursor-pointer">
-                          {displayStocks.map((entry, index) => (
-                            <Cell
-                              key={`cell-${index}`}
-                              fill={entry.ticker === selectedTicker ? COR.modelo : COR.tinta}
-                              fillOpacity={entry.ticker === selectedTicker ? 1 : 0.8}
-                            />
-                          ))}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
+            {/* Matriz P(alta) × liquidez e coluna "Hoje" */}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
+              <div className="xl:col-span-2">
+                <MatrizProbLiquidez
+                  linhas={displayStocks}
+                  rankTotal={ranking.total}
+                  selecionado={selectedTicker}
+                  onSelecionar={irParaLinha}
+                  volumeEmReais={volumeEmReais}
+                  reserva={reserva}
+                  motivoSemProb={motivoSemProb}
+                />
               </div>
-
-              {/* Dashboard do financial-analysis-framework */}
-              <FafDashboardCard />
+              <div className="space-y-4">
+                <Hoje
+                  altas={destaques.altas}
+                  baixas={destaques.baixas}
+                  alertas={alertas}
+                  referencia={reserva ? `dados de ${dataBR(atualizadoEm) ?? lastUpdate}` : itensConfianca[1].frescor.rotulo}
+                  reserva={reserva}
+                  onSelecionar={irParaLinha}
+                />
+                <FafDashboardCard />
+              </div>
             </div>
 
             {/* Tabela de triagem */}
@@ -610,33 +548,6 @@ export default function App() {
 // ---------------------------------------------------------------------------
 // Sub-components
 // ---------------------------------------------------------------------------
-function StatCard({
-  label, value, subValue, icon, onIconClick,
-}: {
-  label: string; value: string | number; subValue?: string; icon: React.ReactNode; onIconClick?: () => void;
-}) {
-  return (
-    <div className="bg-white p-6 rounded-lg border border-linha flex flex-col justify-between group hover:border-tinta-2 transition-colors">
-      <div className="flex items-center justify-between mb-4">
-        <span className="text-xs font-medium text-tinta-2">{label}</span>
-        <div
-          onClick={onIconClick}
-          className={cn(
-            "p-2 bg-fundo rounded-lg group-hover:bg-tinta group-hover:text-white transition-colors",
-            onIconClick && "cursor-pointer"
-          )}
-        >
-          {icon}
-        </div>
-      </div>
-      <div className="flex items-baseline gap-2">
-        <span className="text-xl font-bold">{value}</span>
-        {subValue && <span className="text-sm text-tinta-2">{subValue}</span>}
-      </div>
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Moneyness helpers (alinhado com padrão da main)
 // ---------------------------------------------------------------------------
