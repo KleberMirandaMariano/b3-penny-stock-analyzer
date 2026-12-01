@@ -133,7 +133,7 @@ export function MatrizProbLiquidez({
     reserva || v == null || v === 0 ? COR.tinta2 : v > 0 ? COR.alta : COR.baixa;
 
   const resumo = pontos.length
-    ? `Matriz com ${pontos.length} ações. ${noQuadrante.length} no quadrante provável e negociável${noQuadrante.length ? `: ${noQuadrante.map((p) => p.ticker).join(', ')}` : ''}. A tabela de triagem abaixo traz os mesmos dados.`
+    ? `Matriz com ${pontos.length} ações. ${noQuadrante.length} no quadrante provável e negociável${noQuadrante.length ? `: ${noQuadrante.map((p) => p.ticker).join(', ')}` : ''}. A tabela de triagem traz os mesmos dados.`
     : 'Matriz vazia.';
 
   return (
@@ -161,7 +161,7 @@ export function MatrizProbLiquidez({
               {motivoSemProb
                 ? `A matriz precisa da P(alta): ${motivoSemProb.replace(/\.$/, '')}.`
                 : 'Nenhuma ação tem P(alta) e volume ao mesmo tempo.'}{' '}
-              A tabela abaixo continua com preço e variações.
+              A tabela de triagem continua com preço e variações.
             </p>
           </div>
         </div>

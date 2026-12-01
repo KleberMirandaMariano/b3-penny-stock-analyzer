@@ -16,7 +16,8 @@ interface Props {
   ordem: Ordem | null;
   onOrdenar: (key: ChaveOrdem) => void;
   selecionado: string | null;
-  expandidos: Set<string>;
+  /** Ticker com o drawer de opções aberto */
+  aberto: string | null;
   onAbrir: (ticker: string) => void;
   onAbrirProb: (ticker: string) => void;
   /** Volume em R$ (COTAHIST) ou em ações (yfinance / CSV de reserva) */
@@ -25,8 +26,6 @@ interface Props {
   reserva: boolean;
   /** Motivo de P(alta) ausente quando o cálculo inteiro está indisponível */
   motivoSemProb?: string;
-  /** Linhas extras abaixo de uma ação expandida (opções; vira drawer na fase 4) */
-  renderExpandido?: (s: LinhaTriagem, colunas: number) => React.ReactNode;
 }
 
 type Alinhamento = 'esq' | 'dir';
@@ -106,8 +105,8 @@ function CelulaProb({
 }
 
 export function TabelaTriagem({
-  linhas, rankTotal, ordem, onOrdenar, selecionado, expandidos, onAbrir, onAbrirProb,
-  volumeEmReais, reserva, motivoSemProb, renderExpandido,
+  linhas, rankTotal, ordem, onOrdenar, selecionado, aberto, onAbrir, onAbrirProb,
+  volumeEmReais, reserva, motivoSemProb,
 }: Props) {
   // Reordenação: anima só a troca de posição (FLIP), não a entrada das linhas
   const corpo = useRef<HTMLTableSectionElement>(null);
@@ -194,7 +193,7 @@ export function TabelaTriagem({
         <tbody ref={corpo}>
           {linhas.map((s) => {
             const sel = selecionado === s.ticker;
-            const aberto = expandidos.has(s.ticker);
+            const comDrawer = aberto === s.ticker;
             const m = motivos(s);
             const setor = setorFrase(s.setor);
             return (
@@ -202,7 +201,8 @@ export function TabelaTriagem({
                 <tr
                   data-ticker={s.ticker}
                   tabIndex={0}
-                  aria-expanded={aberto}
+                  aria-haspopup="dialog"
+                  aria-expanded={comDrawer}
                   aria-label={`${s.ticker}, ${s.empresa}. Enter abre as opções.`}
                   onClick={() => onAbrir(s.ticker)}
                   onKeyDown={(e) => {
@@ -244,7 +244,6 @@ export function TabelaTriagem({
                     {setor ?? <SemDado motivo="setor não informado pela fonte" />}
                   </td>
                 </tr>
-                {aberto && renderExpandido?.(s, nCol)}
               </React.Fragment>
             );
           })}

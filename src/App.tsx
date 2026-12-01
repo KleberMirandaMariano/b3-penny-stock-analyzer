@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getStocks, getOptions, getOptionsLive, getOptionsQuant, analyzeOption, triggerUpdate, getUpdateStatus, getMe, type StocksResponse, type LiveOptionData, type ChainRow, type AnalyzeResult, type OptionsQuant, type QuantSerie } from './services/stockService';
 import { AiAnalysisCard } from './components/AiAnalysisCard';
 import { FafDashboardCard } from './components/FafDashboardCard';
@@ -6,6 +7,7 @@ import { MatrizProbLiquidez } from './components/MatrizProbLiquidez';
 import { Hoje } from './components/Hoje';
 import { alertasDoDia, destaquesDoDia } from './alertas';
 import { ProbabilityPanel } from './components/ProbabilityPanel';
+import { ListaTriagem } from './components/ListaTriagem';
 import { TabelaTriagem, PRIMEIRA_ORDEM, ROTULO_COLUNA, type ChaveOrdem, type LinhaTriagem } from './components/TabelaTriagem';
 import { FaixaConfianca, AvisoReserva, type ItemConfianca } from './components/Confianca';
 import { parseDataHora, dataBR, frescorPreco, frescorPregao, rotuloDados, type Frescor } from './frescor';
@@ -77,24 +79,18 @@ export default function App() {
     { key: 'pAlta3m', direction: 'desc' }
   );
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
-  const [expandedTickers, setExpandedTickers] = useState<Set<string>>(new Set());
+  // Ticker com o drawer de opções aberto
+  const [drawerTicker, setDrawerTicker] = useState<string | null>(null);
   const [optionsCache, setOptionsCache] = useState<Record<string, OptionData[]>>({});
   const [loadingOptions, setLoadingOptions] = useState<string | null>(null);
   const [probResumo, setProbResumo] = useState<ProbResumo | null>(null);
   const [probTicker, setProbTicker] = useState<string | null>(null);
 
-  const toggleExpand = async (ticker: string) => {
-    const isExpanded = expandedTickers.has(ticker);
-
-    setExpandedTickers((prev) => {
-      const next = new Set(prev);
-      if (next.has(ticker)) next.delete(ticker);
-      else next.add(ticker);
-      return next;
-    });
-
-    // Busca opções ao expandir (se ainda não tem no cache)
-    if (!isExpanded && !optionsCache[ticker]) {
+  const abrirOpcoes = async (ticker: string) => {
+    setSelectedTicker(ticker);
+    setDrawerTicker(ticker);
+    // Busca opções ao abrir (se ainda não tem no cache)
+    if (!optionsCache[ticker]) {
       setLoadingOptions(ticker);
       const opcoes = await getOptions(ticker);
       setOptionsCache((prev) => ({ ...prev, [ticker]: opcoes }));
@@ -175,10 +171,7 @@ export default function App() {
         if (!updateInProgress || Date.now() - start >= maxWait) {
           await loadData();
           if (targetTicker) {
-            setSelectedTicker(targetTicker);
-            if (!expandedTickers.has(targetTicker)) {
-              setExpandedTickers(prev => new Set(prev).add(targetTicker));
-            }
+            abrirOpcoes(targetTicker);
           }
           setRefreshing(false);
           setUpdateMsg(null);
@@ -301,23 +294,27 @@ export default function App() {
     );
   };
 
-  const abrirLinha = (ticker: string) => {
-    setSelectedTicker(ticker);
-    toggleExpand(ticker);
-  };
+  /** Linha (tabela) ou item (lista do celular) visível de um ticker. */
+  const elementoDaLinha = (ticker: string) =>
+    Array.from(document.querySelectorAll<HTMLElement>(`[data-ticker="${ticker}"]`)).find((e) => e.offsetParent !== null) ?? null;
 
-  // Clique no gráfico ou na coluna "Hoje" = selecionar a linha na tabela
+  // Clique no gráfico ou na coluna "Hoje" = clicar na linha: a tabela rola
+  // até ela (fica atrás do drawer) e o drawer de opções abre
   const irParaLinha = (ticker: string) => {
     setSearchTerm('');
-    setSelectedTicker(ticker);
-    if (!expandedTickers.has(ticker)) toggleExpand(ticker);
     requestAnimationFrame(() => {
-      const tr = document.querySelector<HTMLTableRowElement>(`tr[data-ticker="${ticker}"]`);
-      if (!tr) return;
+      const el = elementoDaLinha(ticker);
       const reduz = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      tr.scrollIntoView({ block: 'start', behavior: reduz ? 'auto' : 'smooth' });
-      tr.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: 'center', behavior: reduz ? 'auto' : 'smooth' });
     });
+    abrirOpcoes(ticker);
+  };
+
+  // Ao fechar o drawer, o foco volta para a linha que o abriu
+  const fecharOpcoes = () => {
+    const t = drawerTicker;
+    setDrawerTicker(null);
+    if (t) requestAnimationFrame(() => elementoDaLinha(t)?.focus({ preventScroll: true }));
   };
 
   const motivoSemProb = reserva
@@ -359,30 +356,39 @@ export default function App() {
   }
 
   const tabela = (
-    <TabelaTriagem
-      linhas={filteredStocks}
-      rankTotal={ranking.total}
-      ordem={sortConfig}
-      onOrdenar={handleSort}
-      selecionado={selectedTicker}
-      expandidos={expandedTickers}
-      onAbrir={abrirLinha}
-      onAbrirProb={setProbTicker}
-      volumeEmReais={volumeEmReais}
-      reserva={reserva}
-      motivoSemProb={motivoSemProb}
-      renderExpandido={(stock, colunas) => (
-        <ExpandedOptionsRow
-          key={`opts-${stock.ticker}`}
-          ticker={stock.ticker}
-          currentPrice={stock.preco}
-          colSpan={colunas}
-          opts={optionsCache[stock.ticker]}
-          isLoading={loadingOptions === stock.ticker || !optionsCache[stock.ticker]}
+    <>
+      <div className="hidden sm:block">
+        <TabelaTriagem
+          linhas={filteredStocks}
+          rankTotal={ranking.total}
+          ordem={sortConfig}
+          onOrdenar={handleSort}
+          selecionado={selectedTicker}
+          aberto={drawerTicker}
+          onAbrir={abrirOpcoes}
+          onAbrirProb={setProbTicker}
+          volumeEmReais={volumeEmReais}
+          reserva={reserva}
+          motivoSemProb={motivoSemProb}
         />
-      )}
-    />
+      </div>
+      <div className="sm:hidden">
+        <ListaTriagem
+          linhas={filteredStocks}
+          rankTotal={ranking.total}
+          ordem={sortConfig}
+          onOrdenarPor={(key) => setSortConfig({ key, direction: PRIMEIRA_ORDEM[key] ?? 'asc' })}
+          selecionado={selectedTicker}
+          onAbrirOpcoes={abrirOpcoes}
+          onAbrirProb={setProbTicker}
+          volumeEmReais={volumeEmReais}
+          reserva={reserva}
+          motivoSemProb={motivoSemProb}
+        />
+      </div>
+    </>
   );
+  const acaoDrawer = drawerTicker ? allStocks.find((s) => s.ticker === drawerTicker) ?? null : null;
 
   // ---- render principal ----------------------------------------------------
   return (
@@ -467,7 +473,7 @@ export default function App() {
           </p>
         )}
 
-        <div className="space-y-6 mt-6">
+        <div className="flex flex-col gap-6 mt-6">
         {isSearching ? (
           <section aria-labelledby="titulo-tabela" className="bg-superficie rounded-lg border border-linha overflow-hidden">
             <div className="px-5 py-4 border-b border-linha">
@@ -518,7 +524,7 @@ export default function App() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-                  <div className="xl:col-span-2">{matriz}</div>
+                  <div className="xl:col-span-2 order-2 sm:order-none">{matriz}</div>
                   <div className="flex flex-col gap-4">
                     <div className="flex-1">{hoje(false)}</div>
                     <FafDashboardCard />
@@ -527,8 +533,8 @@ export default function App() {
               );
             })()}
 
-            {/* Tabela de triagem */}
-            <section aria-labelledby="titulo-tabela" className="bg-superficie rounded-lg border border-linha overflow-hidden">
+            {/* Tabela de triagem (no celular vem antes da matriz) */}
+            <section aria-labelledby="titulo-tabela" className="bg-superficie rounded-lg border border-linha overflow-hidden order-first sm:order-none">
               <div className="px-5 py-4 border-b border-linha flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
                 <div>
                   <h2 id="titulo-tabela" className="font-semibold text-base">Triagem</h2>
@@ -543,6 +549,22 @@ export default function App() {
           </>
         )}
         </div>
+
+        {/* Opções da ação (drawer) */}
+        <AnimatePresence>
+          {acaoDrawer && (
+            <DrawerOpcoes
+              key={acaoDrawer.ticker}
+              acao={acaoDrawer}
+              rankTotal={ranking.total}
+              reserva={reserva}
+              opts={optionsCache[acaoDrawer.ticker]}
+              isLoading={loadingOptions === acaoDrawer.ticker || !optionsCache[acaoDrawer.ticker]}
+              onClose={fecharOpcoes}
+              onAbrirProb={setProbTicker}
+            />
+          )}
+        </AnimatePresence>
 
         {/* Probabilidade de alta (painel lateral) */}
         <AnimatePresence>
@@ -619,6 +641,15 @@ function OptionDetailModal({
     : null;
   const timeValue = opt.preco != null && intrinsic != null ? Math.max(0, opt.preco - intrinsic) : null;
   const moneynessPct = opt.strike ? ((stockPrice - opt.strike) / opt.strike) * 100 : null;
+
+  // Esc fecha só este painel (o drawer de opções embaixo continua aberto)
+  const fecharRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    fecharRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
 
   // Dados ao vivo (bid/ask via yfinance)
   const [liveData, setLiveData] = useState<LiveOptionData | null>(null);
@@ -753,13 +784,16 @@ function OptionDetailModal({
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-tinta/30 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="fixed inset-0 z-40 bg-tinta/30" onClick={onClose} />
       <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Opção ${opt.ticker}`}
         initial={{ x: '100%' }}
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
-        transition={{ type: 'spring', damping: 28, stiffness: 220 }}
-        className="fixed top-0 right-0 z-50 w-full max-w-sm h-full bg-white shadow-2xl flex flex-col overflow-hidden"
+        transition={{ type: 'tween', duration: 0.24, ease: [0.2, 0.7, 0.2, 1] }}
+        className="fixed top-0 right-0 z-50 w-full max-w-sm h-full bg-white border-l border-linha flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -782,8 +816,10 @@ function OptionDetailModal({
             </div>
           </div>
           <button
+            ref={fecharRef}
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-fundo transition-colors text-tinta-2 hover:text-tinta"
+            aria-label={`Fechar ${opt.ticker}`}
+            className="p-1.5 rounded-md hover:bg-fundo text-tinta-2 hover:text-tinta"
           >
             <X className="w-4 h-4" />
           </button>
@@ -943,7 +979,7 @@ function OptionDetailModal({
           {/* Bid / Ask ao vivo */}
           <div className={`rounded-md p-4 border space-y-3 bg-fundo border-linha`}>
             <div className="flex items-center justify-between">
-              <div className={`text-xs font-bold text-tinta-2`}>
+              <div className={`text-xs font-medium text-tinta-2`}>
                 Ofertas (Yahoo Finance)
               </div>
               {liveLoading ? (
@@ -1402,35 +1438,127 @@ function QuantCells({ q, loading }: { q: QuantSerie | undefined; loading: boolea
   );
 }
 
-function ExpandedOptionsRow({
+/**
+ * Drawer de opções: abre ao clicar na linha (ou no ponto da matriz).
+ * Esc ou o fundo fecham; o foco vai para o botão de fechar ao abrir e volta
+ * para a linha ao fechar (App.fecharOpcoes).
+ */
+function DrawerOpcoes({
+  acao, rankTotal, reserva, opts, isLoading, onClose, onAbrirProb,
+}: {
+  key?: string;
+  acao: LinhaTriagem;
+  rankTotal: number;
+  reserva: boolean;
+  opts: OptionData[] | undefined;
+  isLoading: boolean;
+  onClose: () => void;
+  onAbrirProb: (ticker: string) => void;
+}) {
+  const fechar = useRef<HTMLButtonElement>(null);
+  const painel = useRef<HTMLElement>(null);
+  const tituloId = `drawer-${acao.ticker}`;
+
+  useEffect(() => {
+    fechar.current?.focus();
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Se há outro painel por cima (detalhe da série, P(alta)), ele fecha primeiro
+      const dialogos = document.querySelectorAll('[role="dialog"]');
+      if (dialogos[dialogos.length - 1] === painel.current) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; };
+  }, [onClose]);
+
+  const v = acao.varDia;
+  const corVar = reserva || !v ? 'text-tinta-2' : v > 0 ? 'text-alta' : 'text-baixa';
+
+  return (
+    <>
+      <motion.div
+        className="fixed inset-0 z-30 bg-tinta/30"
+        onClick={onClose}
+        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+        transition={{ duration: 0.18 }}
+        aria-hidden="true"
+      />
+      <motion.aside
+        ref={painel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={tituloId}
+        initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }}
+        transition={{ type: 'tween', duration: 0.24, ease: [0.2, 0.7, 0.2, 1] }}
+        className="fixed inset-y-0 right-0 z-[35] w-full sm:w-[min(64rem,94vw)] bg-fundo border-l border-linha flex flex-col"
+      >
+        <header className="bg-superficie border-b border-linha px-5 py-4 flex items-start gap-4">
+          <div className="min-w-0 flex-1">
+            <h2 id={tituloId} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="font-mono font-semibold text-lg">{acao.ticker}</span>
+              <span className="text-sm text-tinta-2 truncate">{acao.empresa}</span>
+            </h2>
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <span className={reserva ? 'text-tinta-2' : 'text-tinta'}>{fmtBRL(acao.preco)}</span>
+              <span className={corVar}>{v == null ? 'sem variação no dia' : `${fmtVar(v)} no dia`}</span>
+              {acao.pAlta3m != null && (
+                <button
+                  type="button"
+                  onClick={() => onAbrirProb(acao.ticker)}
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-modelo/40 bg-modelo-claro text-modelo font-medium hover:border-modelo"
+                >
+                  P(alta) 3m {fmtProb(acao.pAlta3m)}
+                  {acao.rank3m ? <span className="font-normal">#{acao.rank3m} de {rankTotal}</span> : null}
+                </button>
+              )}
+            </div>
+          </div>
+          <button
+            ref={fechar}
+            type="button"
+            onClick={onClose}
+            aria-label={`Fechar opções de ${acao.ticker}`}
+            className="p-2 -m-1 rounded-md text-tinta-2 hover:text-tinta hover:bg-fundo"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </header>
+
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 @container">
+          <PainelOpcoes
+            ticker={acao.ticker}
+            currentPrice={acao.preco}
+            opts={opts}
+            isLoading={isLoading}
+            reserva={reserva}
+          />
+        </div>
+
+        <p className="border-t border-linha bg-superficie px-5 py-2.5 text-xs text-tinta-2">
+          Não representa recomendação de investimento.
+        </p>
+      </motion.aside>
+    </>
+  );
+}
+
+/** Conteúdo do drawer de opções (antes era a linha expandida da tabela). */
+function PainelOpcoes({
   ticker,
   isLoading,
   opts,
   currentPrice,
-  colSpan,
+  reserva,
 }: {
-  key?: string;
   ticker: string;
   isLoading: boolean;
   opts: OptionData[] | undefined;
   currentPrice: number;
-  colSpan: number;
+  reserva: boolean;
 }) {
   const [selectedOption, setSelectedOption] = useState<OptionData | null>(null);
-
-  // A tabela de ações rola na horizontal no celular; o painel acompanha só a
-  // largura visível (fixo à esquerda) em vez da largura total da tabela.
-  const panelRef = useRef<HTMLDivElement>(null);
-  const [panelWidth, setPanelWidth] = useState<number | null>(null);
-  useEffect(() => {
-    const scroller = panelRef.current?.closest('.overflow-x-auto') as HTMLElement | null;
-    if (!scroller) return;
-    const update = () => setPanelWidth(scroller.clientWidth);
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(scroller);
-    return () => ro.disconnect();
-  }, []);
 
   const vencimentos = useMemo(() => {
     if (!opts) return [];
@@ -1553,28 +1681,32 @@ function ExpandedOptionsRow({
     v != null && v > 0 ? fmtBRL(v) : liveLoading ? '…' : SEM_DADO;
 
   return (
-    <tr className="bg-fundo">
-      <td colSpan={colSpan} className="p-0">
-        <div
-          ref={panelRef}
-          className="sticky left-0 box-border px-4 sm:px-6 py-6 sm:py-8"
-          style={panelWidth ? { width: panelWidth } : undefined}
-        >
+    <div>
         {isLoading ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-tinta-2">
-            <RefreshCw className="w-4 h-4 animate-spin" />
-            <span className="text-xs">Carregando opções de {ticker}…</span>
+          <div className="flex items-center justify-center gap-2 py-8 text-tinta-2" role="status">
+            <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
+            <span className="text-sm">Carregando opções de {ticker}…</span>
+          </div>
+        ) : (opts ?? []).length === 0 ? (
+          <div className="bg-superficie border border-linha rounded-lg p-5 space-y-1">
+            <p className="text-sm font-medium text-tinta">{reserva ? `Sem opções de ${ticker} enquanto o servidor estiver fora do ar` : `Sem opções de ${ticker} no último pregão da B3`}</p>
+            <p className="text-sm text-tinta-2">
+              {reserva
+                ? 'A fonte de reserva só traz exemplos de opções para duas ações. Use “Tentar de novo” na faixa do topo.'
+                : 'Nenhuma série com vencimento futuro apareceu no arquivo COTAHIST. Ações sem opções listadas ou sem negócios recentes ficam de fora; confira na B3 se a ação tem séries abertas.'}
+            </p>
           </div>
         ) : (
           <div className="space-y-6">
             {vencimentos.length > 0 ? (
               <div className="flex items-center gap-4">
-                <label className="text-xs font-medium text-tinta-2">
+                <label htmlFor={`venc-${ticker}`} className="text-sm font-medium text-tinta-2">
                   Vencimento
                 </label>
                 <div className="relative">
                   <select
-                    className="appearance-none bg-white border border-linha rounded-lg pl-3 pr-8 py-1.5 text-sm font-bold text-tinta cursor-pointer"
+                    id={`venc-${ticker}`}
+                    className="appearance-none bg-white border border-linha rounded-md pl-3 pr-8 h-10 text-sm font-medium text-tinta cursor-pointer"
                     value={selectedVenc}
                     onChange={(e) => setSelectedVenc(e.target.value)}
                   >
@@ -1635,7 +1767,8 @@ function ExpandedOptionsRow({
               </div>
             )}
 
-            <div className={cn('grid grid-cols-1 gap-8', quantOn ? 'grid-cols-1' : 'lg:grid-cols-2')}>
+            {/* CALL e PUT empilhadas: lado a lado a coluna de liquidez ficava fora da vista */}
+            <div className="grid grid-cols-1 gap-8">
               {/* CALLS */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
@@ -1655,13 +1788,13 @@ function ExpandedOptionsRow({
                   <table className="w-full text-left text-xs">
                     <thead className="bg-fundo border-b border-linha">
                       <tr>
-                        <th className="px-4 py-2 font-bold text-tinta-2 whitespace-nowrap">Símbolo</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 whitespace-nowrap sticky left-0 z-[1] bg-fundo">Símbolo</th>
                         <th className="px-4 py-2 w-20 text-center"></th>
-                        <th className="px-4 py-2 font-bold text-tinta-2">Strike</th>
-                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de venda (ask) no fechamento do último pregão: quanto você paga para comprar">Compra</th>
-                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de compra (bid) no fechamento do último pregão: quanto você recebe ao vender">Venda</th>
-                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Último negócio">Último</th>
-                        <th className="px-4 py-2 font-bold text-tinta-2 whitespace-nowrap" title="Negócios e volume médios nos últimos pregões, e spread das ofertas no fechamento">Liquidez</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 text-right">Strike</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de venda (ask) no fechamento do último pregão: quanto você paga para comprar">Compra</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de compra (bid) no fechamento do último pregão: quanto você recebe ao vender">Venda</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 text-right whitespace-nowrap" title="Último negócio">Último</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 whitespace-nowrap" title="Negócios e volume médios nos últimos pregões, e spread das ofertas no fechamento">Liquidez</th>
                         {quantOn && <QuantHeaderCells ctx={colCtx} />}
                       </tr>
                     </thead>
@@ -1674,11 +1807,11 @@ function ExpandedOptionsRow({
                             className="border-b border-linha last:border-0 hover:bg-fundo transition-colors cursor-pointer"
                             onClick={() => setSelectedOption(opt)}
                           >
-                            <td className="px-4 py-2 font-mono font-semibold whitespace-nowrap">{opt.ticker}</td>
+                            <td className="px-4 py-2 font-mono font-semibold whitespace-nowrap sticky left-0 z-[1] bg-white">{opt.ticker}</td>
                             <td className="px-4 py-2 w-20 text-center">
                               <MoneynessBadge moneyness={moneyness} />
                             </td>
-                            <td className="px-4 py-2 text-tinta-2 whitespace-nowrap">{fmtBRL(opt.strike)}</td>
+                            <td className="px-4 py-2 text-right text-tinta-2 whitespace-nowrap">{fmtBRL(opt.strike)}</td>
                             <td className="px-4 py-2 text-right text-tinta whitespace-nowrap">
                               {fmtLive(opt.ask ?? liveFor(opt)?.ask)}
                             </td>
@@ -1699,7 +1832,7 @@ function ExpandedOptionsRow({
                       {calls.length === 0 && (
                         <tr>
                           <td colSpan={quantOn ? 12 : 7} className="px-4 py-4 text-center text-tinta-2">
-                            {ocultasCall > 0 ? `Nenhuma CALL líquida (${ocultasCall} oculta${ocultasCall > 1 ? 's' : ''} pelo filtro)` : 'Nenhuma CALL disponível'}
+                            {ocultasCall > 0 ? `Nenhuma CALL líquida neste vencimento. ${ocultasCall} série${ocultasCall > 1 ? 's escondidas' : ' escondida'} pelo filtro “Só séries líquidas”.` : 'Sem séries de CALL neste vencimento no último pregão da B3. Escolha outro vencimento acima.'}
                           </td>
                         </tr>
                       )}
@@ -1727,13 +1860,13 @@ function ExpandedOptionsRow({
                   <table className="w-full text-left text-xs">
                     <thead className="bg-fundo border-b border-linha">
                       <tr>
-                        <th className="px-4 py-2 font-bold text-tinta-2 whitespace-nowrap">Símbolo</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 whitespace-nowrap sticky left-0 z-[1] bg-fundo">Símbolo</th>
                         <th className="px-4 py-2 w-20 text-center"></th>
-                        <th className="px-4 py-2 font-bold text-tinta-2">Strike</th>
-                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de venda (ask) no fechamento do último pregão: quanto você paga para comprar">Compra</th>
-                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de compra (bid) no fechamento do último pregão: quanto você recebe ao vender">Venda</th>
-                        <th className="px-4 py-2 font-bold text-tinta-2 text-right whitespace-nowrap" title="Último negócio">Último</th>
-                        <th className="px-4 py-2 font-bold text-tinta-2 whitespace-nowrap" title="Negócios e volume médios nos últimos pregões, e spread das ofertas no fechamento">Liquidez</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 text-right">Strike</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de venda (ask) no fechamento do último pregão: quanto você paga para comprar">Compra</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 text-right whitespace-nowrap" title="Melhor oferta de compra (bid) no fechamento do último pregão: quanto você recebe ao vender">Venda</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 text-right whitespace-nowrap" title="Último negócio">Último</th>
+                        <th className="px-4 py-2 font-medium text-tinta-2 whitespace-nowrap" title="Negócios e volume médios nos últimos pregões, e spread das ofertas no fechamento">Liquidez</th>
                         {quantOn && <QuantHeaderCells ctx={colCtx} />}
                       </tr>
                     </thead>
@@ -1742,11 +1875,11 @@ function ExpandedOptionsRow({
                         const moneyness = getMoneyness(opt.strike, currentPrice, 'PUT');
                         return (
                           <tr key={opt.ticker} className="border-b border-linha last:border-0 hover:bg-fundo transition-colors cursor-pointer" onClick={() => setSelectedOption(opt)}>
-                            <td className="px-4 py-2 font-mono font-semibold whitespace-nowrap">{opt.ticker}</td>
+                            <td className="px-4 py-2 font-mono font-semibold whitespace-nowrap sticky left-0 z-[1] bg-white">{opt.ticker}</td>
                             <td className="px-4 py-2 w-20 text-center">
                               <MoneynessBadge moneyness={moneyness} />
                             </td>
-                            <td className="px-4 py-2 text-tinta-2 whitespace-nowrap">{fmtBRL(opt.strike)}</td>
+                            <td className="px-4 py-2 text-right text-tinta-2 whitespace-nowrap">{fmtBRL(opt.strike)}</td>
                             <td className="px-4 py-2 text-right text-tinta whitespace-nowrap">
                               {fmtLive(opt.ask ?? liveFor(opt)?.ask)}
                             </td>
@@ -1767,7 +1900,7 @@ function ExpandedOptionsRow({
                       {puts.length === 0 && (
                         <tr>
                           <td colSpan={quantOn ? 12 : 7} className="px-4 py-4 text-center text-tinta-2">
-                            {ocultasPut > 0 ? `Nenhuma PUT líquida (${ocultasPut} oculta${ocultasPut > 1 ? 's' : ''} pelo filtro)` : 'Nenhuma PUT disponível'}
+                            {ocultasPut > 0 ? `Nenhuma PUT líquida neste vencimento. ${ocultasPut} série${ocultasPut > 1 ? 's escondidas' : ' escondida'} pelo filtro “Só séries líquidas”.` : 'Sem séries de PUT neste vencimento no último pregão da B3. Escolha outro vencimento acima.'}
                           </td>
                         </tr>
                       )}
@@ -1778,6 +1911,8 @@ function ExpandedOptionsRow({
             </div>
           </div>
         )}
+        {/* Portal: o drawer tem transform e prenderia o position: fixed */}
+        {createPortal(
         <AnimatePresence>
           {selectedOption && (
             <OptionDetailModal
@@ -1790,10 +1925,9 @@ function ExpandedOptionsRow({
               onClose={() => setSelectedOption(null)}
             />
           )}
-        </AnimatePresence>
-        </div>
-      </td>
-    </tr>
+        </AnimatePresence>,
+        document.body)}
+    </div>
   );
 }
 

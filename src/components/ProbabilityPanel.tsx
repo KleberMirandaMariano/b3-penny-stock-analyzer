@@ -80,7 +80,7 @@ export function ProbabilityPanel({ ticker, empresa, onClose }: Props) {
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-tinta/30 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="fixed inset-0 z-40 bg-tinta/30" onClick={onClose} />
       <motion.aside
         role="dialog"
         aria-modal="true"
@@ -88,7 +88,7 @@ export function ProbabilityPanel({ ticker, empresa, onClose }: Props) {
         initial={{ x: '100%' }}
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
-        transition={{ type: 'spring', damping: 28, stiffness: 220 }}
+        transition={{ type: 'tween', duration: 0.24, ease: [0.2, 0.7, 0.2, 1] }}
         className="fixed top-0 right-0 z-50 w-full max-w-2xl h-full bg-fundo shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Cabeçalho */}
