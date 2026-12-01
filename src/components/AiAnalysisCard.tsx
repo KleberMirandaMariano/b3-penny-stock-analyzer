@@ -1,22 +1,22 @@
 import React from 'react';
 import { CheckCircle2, AlertTriangle, Eye, Star } from 'lucide-react';
-import { cn } from '../utils';
+import { cn, fmtBRL, fmtNum, fmtProb } from '../utils';
 import type { AnalyzeResult, ChainRow } from '../services/stockService';
 
 // Cores e rótulos por veredito
 const VEREDITO_STYLE: Record<string, { bg: string; text: string; ring: string; label: string }> = {
-  COMPRAR: { bg: 'bg-emerald-500', text: 'text-emerald-700', ring: 'border-emerald-200 bg-emerald-50', label: 'Comprar' },
-  VENDER: { bg: 'bg-sky-500', text: 'text-sky-700', ring: 'border-sky-200 bg-sky-50', label: 'Vender' },
-  EVITAR: { bg: 'bg-rose-500', text: 'text-rose-700', ring: 'border-rose-200 bg-rose-50', label: 'Evitar' },
-  AGUARDAR: { bg: 'bg-amber-500', text: 'text-amber-700', ring: 'border-amber-200 bg-amber-50', label: 'Aguardar' },
+  // Veredito é saída do modelo: mesma cor para todos; o rótulo diferencia
+  COMPRAR: { bg: 'bg-modelo', text: 'text-modelo', ring: 'border-modelo/30 bg-modelo-claro', label: 'Comprar' },
+  VENDER: { bg: 'bg-modelo', text: 'text-modelo', ring: 'border-modelo/30 bg-modelo-claro', label: 'Vender' },
+  EVITAR: { bg: 'bg-modelo', text: 'text-modelo', ring: 'border-modelo/30 bg-modelo-claro', label: 'Evitar' },
+  AGUARDAR: { bg: 'bg-modelo', text: 'text-modelo', ring: 'border-modelo/30 bg-modelo-claro', label: 'Aguardar' },
 };
 
 const CONFIANCA_NIVEL = { BAIXA: 1, MEDIA: 2, ALTA: 3 } as const;
 const CONFIANCA_LABEL = { BAIXA: 'baixa', MEDIA: 'média', ALTA: 'alta' } as const;
 
-const brl = (v: number | null | undefined) =>
-  v == null ? '—' : `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const pct = (v: number | null | undefined, dec = 0) => (v == null ? '—' : `${(v * 100).toFixed(dec)}%`);
+const brl = (v: number | null | undefined) => fmtBRL(v);
+const pct = (v: number | null | undefined, dec = 0) => fmtProb(v, dec);
 
 interface Props {
   result: AnalyzeResult;
@@ -32,7 +32,7 @@ export function AiAnalysisCard({ result, chain, stockTicker, stockPrice, daysToE
 
   // Modelo antigo / resposta fora do formato: mostra o texto simples
   if (!a) {
-    return <p className="text-xs text-[#141414]/70 leading-relaxed whitespace-pre-wrap">{result.analise}</p>;
+    return <p className="text-xs text-tinta leading-relaxed whitespace-pre-wrap">{result.analise}</p>;
   }
 
   const style = VEREDITO_STYLE[a.veredito] ?? VEREDITO_STYLE.AGUARDAR;
@@ -52,17 +52,17 @@ export function AiAnalysisCard({ result, chain, stockTicker, stockPrice, daysToE
   return (
     <div className="space-y-3">
       {/* Veredito */}
-      <div className={cn('rounded-xl border p-3', style.ring)}>
+      <div className={cn('rounded-md border p-3', style.ring)}>
         <div className="flex items-center justify-between gap-2">
-          <span className={cn('px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider text-white', style.bg)}>
+          <span className={cn('px-2.5 py-1 rounded-full text-xs font-semibold text-white', style.bg)}>
             {style.label}
           </span>
           <div className="flex items-center gap-1.5" title={`Confiança ${CONFIANCA_LABEL[a.confianca]}`}>
-            <span className="text-[9px] uppercase font-bold tracking-widest text-[#141414]/40">Confiança</span>
+            <span className="text-xs font-medium text-tinta-2">Confiança</span>
             {[1, 2, 3].map((n) => (
               <span
                 key={n}
-                className={cn('w-2 h-2 rounded-full', n <= CONFIANCA_NIVEL[a.confianca] ? style.bg : 'bg-[#141414]/10')}
+                className={cn('w-2 h-2 rounded-full', n <= CONFIANCA_NIVEL[a.confianca] ? style.bg : 'bg-tinta/10')}
               />
             ))}
           </div>
@@ -85,49 +85,49 @@ export function AiAnalysisCard({ result, chain, stockTicker, stockPrice, daysToE
 
       {/* Strikes: barra = P(exercício) */}
       {strikes.length > 1 && (
-        <div className="rounded-xl border border-[#141414]/5 bg-white p-3 space-y-1.5">
+        <div className="rounded-md border border-linha bg-white p-3 space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-[9px] uppercase font-bold tracking-widest text-[#141414]/40">Strikes · P(exercício)</span>
+            <span className="text-xs font-medium text-tinta-2">Strikes · P(exercício)</span>
             {melhor && (
-              <span className="flex items-center gap-1 text-[9px] font-bold text-amber-600">
-                <Star className="w-3 h-3 fill-amber-400 text-amber-400" /> melhor relação
+              <span className="flex items-center gap-1 text-xs font-medium text-modelo">
+                <Star className="w-3 h-3 fill-modelo text-modelo" /> melhor relação
               </span>
             )}
           </div>
           {strikes.map((r) => {
             const isBest = melhor != null && r.ticker.toUpperCase() === melhor;
             return (
-              <div key={r.ticker} className={cn('flex items-center gap-2 text-[11px]', r.focus && 'font-bold')}>
-                <span className="w-12 font-mono text-[#141414]/70">{r.strike?.toFixed(2) ?? '—'}</span>
-                <div className="flex-1 h-2.5 rounded-full bg-[#141414]/5 overflow-hidden">
+              <div key={r.ticker} className={cn('flex items-center gap-2 text-xs', r.focus && 'font-bold')}>
+                <span className="w-12 text-tinta">{fmtNum(r.strike)}</span>
+                <div className="flex-1 h-2.5 rounded-full bg-fundo overflow-hidden">
                   <div
-                    className={cn('h-full rounded-full', r.focus ? 'bg-violet-500' : isBest ? 'bg-amber-400' : 'bg-[#141414]/20')}
+                    className={cn('h-full rounded-full', r.focus ? 'bg-modelo' : isBest ? 'bg-modelo/50' : 'bg-tinta/20')}
                     style={{ width: `${Math.max(2, Math.min(100, (r.pExercicio ?? 0) * 100))}%` }}
                   />
                 </div>
-                <span className="w-9 text-right font-mono text-[#141414]/60">{pct(r.pExercicio)}</span>
-                <span className="w-4">{isBest && <Star className="w-3 h-3 fill-amber-400 text-amber-400" />}</span>
+                <span className="w-9 text-right text-tinta-2">{pct(r.pExercicio)}</span>
+                <span className="w-4">{isBest && <Star className="w-3 h-3 fill-modelo text-modelo" />}</span>
               </div>
             );
           })}
-          <p className="text-[9px] text-[#141414]/40">Roxo = opção selecionada.</p>
+          <p className="text-xs text-tinta-2">Azul = opção selecionada; azul-claro = melhor relação.</p>
         </div>
       )}
       {a.melhorStrike && a.motivoStrike && (
-        <p className="text-[11px] text-[#141414]/60 leading-snug">
-          <span className="font-bold text-amber-600">★ {a.melhorStrike}:</span> {a.motivoStrike}
+        <p className="text-xs text-tinta-2 leading-snug">
+          <span className="font-semibold text-modelo">★ {a.melhorStrike}:</span> {a.motivoStrike}
         </p>
       )}
 
       {/* Listas curtas */}
-      <ListBlock icon={<CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />} title="A favor" items={a.aFavor} />
-      <ListBlock icon={<AlertTriangle className="w-3.5 h-3.5 text-rose-500" />} title="Contra" items={a.contra} />
-      <ListBlock icon={<Eye className="w-3.5 h-3.5 text-sky-500" />} title="Monitorar" items={a.monitorar} />
+      <ListBlock icon={<CheckCircle2 className="w-3.5 h-3.5 text-alta" />} title="A favor" items={a.aFavor} />
+      <ListBlock icon={<AlertTriangle className="w-3.5 h-3.5 text-baixa" />} title="Contra" items={a.contra} />
+      <ListBlock icon={<Eye className="w-3.5 h-3.5 text-tinta-2" />} title="Monitorar" items={a.monitorar} />
 
-      {a.resumo && <p className="text-[11px] text-[#141414]/60 leading-relaxed border-t border-violet-200/50 pt-2">{a.resumo}</p>}
+      {a.resumo && <p className="text-xs text-tinta-2 leading-relaxed border-t border-modelo/30 pt-2">{a.resumo}</p>}
 
       {result.modelo && (
-        <p className="text-[9px] text-[#141414]/30 font-mono truncate" title={result.modelo}>IA: {result.modelo}</p>
+        <p className="text-xs text-tinta-2 truncate" title={result.modelo}>IA: {result.modelo}</p>
       )}
     </div>
   );
@@ -137,11 +137,11 @@ function Metric({ label, value, hint, tone = 'neutral' }: {
   label: string; value: string; hint?: string; tone?: 'good' | 'bad' | 'neutral';
 }) {
   return (
-    <div className="rounded-lg bg-white border border-[#141414]/5 px-2.5 py-2">
-      <div className="text-[9px] uppercase font-bold tracking-widest text-[#141414]/40 truncate">{label}</div>
-      <div className="font-mono text-sm font-bold text-[#141414]">{value}</div>
+    <div className="rounded-lg bg-white border border-linha px-2.5 py-2">
+      <div className="text-xs font-medium text-tinta-2 truncate">{label}</div>
+      <div className="text-sm font-bold text-tinta">{value}</div>
       {hint && (
-        <div className={cn('text-[10px]', tone === 'good' ? 'text-emerald-600' : tone === 'bad' ? 'text-rose-600' : 'text-[#141414]/40')}>
+        <div className={cn('text-xs', tone === 'good' ? 'text-alta' : tone === 'bad' ? 'text-baixa' : 'text-tinta-2')}>
           {hint}
         </div>
       )}
@@ -153,13 +153,13 @@ function ListBlock({ icon, title, items }: { icon: React.ReactNode; title: strin
   if (items.length === 0) return null;
   return (
     <div className="space-y-1">
-      <div className="flex items-center gap-1.5 text-[9px] uppercase font-bold tracking-widest text-[#141414]/50">
+      <div className="flex items-center gap-1.5 text-xs font-medium text-tinta-2">
         {icon} {title}
       </div>
       <ul className="space-y-1">
         {items.map((it, i) => (
-          <li key={i} className="text-xs text-[#141414]/75 leading-snug pl-5 relative">
-            <span className="absolute left-1.5 top-[7px] w-1 h-1 rounded-full bg-[#141414]/30" />
+          <li key={i} className="text-xs text-tinta/75 leading-snug pl-5 relative">
+            <span className="absolute left-1.5 top-[7px] w-1 h-1 rounded-full bg-tinta/30" />
             {it}
           </li>
         ))}
