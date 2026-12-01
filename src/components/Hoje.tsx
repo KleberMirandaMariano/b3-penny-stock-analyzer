@@ -11,10 +11,12 @@ interface Props {
   referencia: string;
   reserva: boolean;
   onSelecionar: (ticker: string) => void;
+  /** "largo": altas, baixas e alertas lado a lado (quando a matriz está vazia) */
+  layout?: 'coluna' | 'largo';
 }
 
 /** Coluna "Hoje": o que mexeu no dia e o que pede cuidado antes de agir. */
-export function Hoje({ altas, baixas, alertas, referencia, reserva, onSelecionar }: Props) {
+export function Hoje({ altas, baixas, alertas, referencia, reserva, onSelecionar, layout = 'coluna' }: Props) {
   const maxAbs = Math.max(1, ...[...altas, ...baixas].map((s) => Math.abs(s.varDia ?? 0)));
 
   const Lista = ({ titulo, itens, vazio }: { titulo: string; itens: LinhaTriagem[]; vazio: string }) => (
@@ -33,14 +35,14 @@ export function Hoje({ altas, baixas, alertas, referencia, reserva, onSelecionar
                 <button
                   type="button"
                   onClick={() => onSelecionar(s.ticker)}
-                  className="w-full h-8 grid grid-cols-[4.5rem_1fr_4.5rem_4.5rem] items-center gap-2 px-1 -mx-1 rounded-sm text-sm hover:bg-fundo text-left"
+                  className="w-full h-8 grid grid-cols-[4rem_minmax(2rem,1fr)_auto_3.75rem] items-center gap-2 px-1 -mx-1 rounded-sm text-sm hover:bg-fundo text-left"
                 >
                   <span className="font-mono font-semibold">{s.ticker}</span>
                   <span className="h-1.5 rounded-full bg-fundo overflow-hidden" aria-hidden="true">
                     <span className={cn('block h-full rounded-full', barra)} style={{ width: `${(Math.abs(v) / maxAbs) * 100}%` }} />
                   </span>
-                  <span className="text-right text-tinta-2">{fmtBRL(s.preco)}</span>
-                  <span className={cn('text-right font-medium', cor)}>{fmtVar(v)}</span>
+                  <span className="text-right text-tinta-2 whitespace-nowrap">{fmtBRL(s.preco)}</span>
+                  <span className={cn('text-right font-medium whitespace-nowrap', cor)}>{fmtVar(v)}</span>
                 </button>
               </li>
             );
@@ -51,21 +53,22 @@ export function Hoje({ altas, baixas, alertas, referencia, reserva, onSelecionar
   );
 
   return (
-    <section aria-labelledby="titulo-hoje" className="bg-superficie rounded-lg border border-linha p-5 space-y-4">
+    <section aria-labelledby="titulo-hoje" className="bg-superficie rounded-lg border border-linha p-5 space-y-4 h-full">
       <div>
         <h2 id="titulo-hoje" className="font-semibold text-base">Hoje</h2>
         <p className="text-xs text-tinta-2 mt-0.5">Carteira monitorada, {referencia}</p>
       </div>
 
+      <div className={cn(layout === 'largo' ? 'grid gap-x-8 gap-y-4 md:grid-cols-2' : 'space-y-4')}>
       <Lista titulo="Maiores altas" itens={altas} vazio="Nenhuma ação da carteira subiu." />
       <Lista titulo="Maiores baixas" itens={baixas} vazio="Nenhuma ação da carteira caiu." />
 
-      <div>
+      <div className={cn(layout === 'largo' && 'md:col-span-2')}>
         <h3 className="text-xs font-medium text-tinta-2 mb-1.5">Alertas</h3>
         {alertas.length === 0 ? (
           <p className="text-sm text-tinta-2">Nada a conferir: dados em dia e sem variação atípica.</p>
         ) : (
-          <ul className="space-y-1.5">
+          <ul className={cn(layout === 'largo' ? 'grid gap-x-8 gap-y-1.5 md:grid-cols-2' : 'space-y-1.5')}>
             {alertas.map((a, i) => {
               const velho = a.tipo === 'velho';
               const Icone = velho ? AlertTriangle : Info;
@@ -92,6 +95,7 @@ export function Hoje({ altas, baixas, alertas, referencia, reserva, onSelecionar
             })}
           </ul>
         )}
+      </div>
       </div>
     </section>
   );

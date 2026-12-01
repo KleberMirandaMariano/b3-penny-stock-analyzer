@@ -289,6 +289,7 @@ export default function App() {
 
   // ---- coluna "Hoje" -------------------------------------------------------
   const destaques = useMemo(() => destaquesDoDia(displayStocks), [displayStocks]);
+  const matrizVazia = !displayStocks.some((s) => s.pAlta3m != null && (s.volume ?? 0) > 0);
   const alertas = useMemo(() => alertasDoDia(displayStocks, itensConfianca, reserva), [displayStocks, itensConfianca, reserva]);
 
   // Primeiro clique: números do maior para o menor, textos de A a Z
@@ -481,9 +482,11 @@ export default function App() {
           </section>
         ) : (
           <>
-            {/* Matriz P(alta) × liquidez e coluna "Hoje" */}
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
-              <div className="xl:col-span-2">
+            {/* Matriz P(alta) × liquidez e coluna "Hoje".
+                Sem pontos na matriz (ex.: modo de reserva), "Hoje" ocupa a
+                largura principal e o aviso da matriz vai para a lateral. */}
+            {(() => {
+              const matriz = (
                 <MatrizProbLiquidez
                   linhas={displayStocks}
                   rankTotal={ranking.total}
@@ -493,8 +496,8 @@ export default function App() {
                   reserva={reserva}
                   motivoSemProb={motivoSemProb}
                 />
-              </div>
-              <div className="space-y-4">
+              );
+              const hoje = (largo: boolean) => (
                 <Hoje
                   altas={destaques.altas}
                   baixas={destaques.baixas}
@@ -502,10 +505,27 @@ export default function App() {
                   referencia={reserva ? `dados de ${dataBR(atualizadoEm) ?? lastUpdate}` : itensConfianca[1].frescor.rotulo}
                   reserva={reserva}
                   onSelecionar={irParaLinha}
+                  layout={largo ? 'largo' : 'coluna'}
                 />
-                <FafDashboardCard />
-              </div>
-            </div>
+              );
+              return matrizVazia ? (
+                <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                  <div className="xl:col-span-2">{hoje(true)}</div>
+                  <div className="flex flex-col gap-4">
+                    {matriz}
+                    <FafDashboardCard />
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                  <div className="xl:col-span-2">{matriz}</div>
+                  <div className="flex flex-col gap-4">
+                    <div className="flex-1">{hoje(false)}</div>
+                    <FafDashboardCard />
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Tabela de triagem */}
             <section aria-labelledby="titulo-tabela" className="bg-superficie rounded-lg border border-linha overflow-hidden">

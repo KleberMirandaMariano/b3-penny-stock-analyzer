@@ -137,7 +137,7 @@ export function MatrizProbLiquidez({
     : 'Matriz vazia.';
 
   return (
-    <section aria-labelledby="titulo-matriz" className="bg-superficie rounded-lg border border-linha p-5 flex flex-col">
+    <section aria-labelledby="titulo-matriz" className="bg-superficie rounded-lg border border-linha p-5 flex flex-col h-full">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <div>
           <h2 id="titulo-matriz" className="font-semibold text-base">P(alta) em 3 meses × liquidez</h2>
@@ -154,8 +154,8 @@ export function MatrizProbLiquidez({
       </div>
 
       {pontos.length === 0 ? (
-        <div className="flex-1 min-h-[16rem] grid place-items-center text-center px-6">
-          <div className="max-w-sm space-y-1">
+        <div className="mt-3">
+          <div className="space-y-1">
             <p className="text-sm font-medium text-tinta">Sem pontos para mostrar</p>
             <p className="text-sm text-tinta-2">
               {motivoSemProb
@@ -168,7 +168,7 @@ export function MatrizProbLiquidez({
       ) : (
         <>
           <p className="sr-only">{resumo}</p>
-          <div className="h-[340px] mt-3 -ml-2" aria-hidden="true">
+          <div className="flex-1 min-h-[340px] mt-3 -ml-2" aria-hidden="true">
             <ResponsiveContainer width="100%" height="100%">
               <ScatterChart margin={{ top: 12, right: 28, bottom: 24, left: 4 }}>
                 <CartesianGrid stroke={COR.linha} strokeDasharray="2 4" />
